@@ -1,0 +1,140 @@
+extends Resource
+## Immutable layout and starting conditions; live play copies these into GameState.
+
+const BOARD_SIZE := 8
+const ABSENT := Vector2i(-9,-9)
+const DIRECTIONS := [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,1),Vector2i(1,0)]
+const MECHANICS := ["push","ants","canopy","roots"]
+const PLANT_CONDITIONS := ["seed","soil","light","dung","water"]
+const GOAL_CONDITIONS := ["bloom","pupa","safe_canopy"]
+
+@export var id: String = ""
+@export var title: String = ""
+@export var active_layers: Array[int] = [1]
+@export var start_layer: int = 1
+@export var mechanics: PackedStringArray = PackedStringArray(["push"])
+@export var target: Vector2i = Vector2i(4,2)
+@export var shaft: Vector2i = ABSENT
+@export var worm_layers: Array[int] = []
+@export var obstacles: Array[Vector2i] = []
+@export var eat_limit: int = 0
+@export var canopy_root: Vector2i = ABSENT
+@export var seed_anchor: Vector2i = ABSENT
+@export var canopy_nodes: Dictionary = {}
+@export var canopy_edges: Array = []
+@export var initial_pipes: Dictionary = {}
+@export var root_links: Dictionary = {}
+@export var water_source: Vector3i = Vector3i(-1,-1,-1)
+@export var root_outlet: Vector3i = Vector3i(-1,-1,-1)
+# Both vectors describe movement direction, including on a turning tile.
+@export var ant_tiles: Dictionary = {}
+@export var initial_state: Dictionary = {}
+@export var plant_requirements: PackedStringArray = PackedStringArray(["dung"])
+@export var goal_requirements: PackedStringArray = PackedStringArray(["bloom"])
+@export var ending: String = "bloom"
+@export var intro: String = ""
+
+func has_mechanic(name: String) -> bool:
+	return name in mechanics
+
+func validate() -> PackedStringArray:
+	var errors := PackedStringArray()
+	if id.is_empty(): errors.append("Level id must not be empty.")
+	if title.is_empty(): errors.append("Level title must not be empty.")
+	if active_layers.is_empty(): errors.append("At least one layer must be active.")
+	var seen_layers: Array[int] = []
+	for n in active_layers:
+		if n<0 or n>4: errors.append("Layer must be between 0 and 4: %s" % n)
+		if n in seen_layers: errors.append("Duplicate active layer: %s" % n)
+		seen_layers.append(n)
+	if start_layer not in active_layers: errors.append("Starting layer must be active.")
+	if not _inside(target) or target in obstacles: errors.append("Plant target must be an unblocked board cell.")
+	for cell in obstacles:
+		if not _inside(cell): errors.append("Obstacle is outside the board: %s" % cell)
+	for mechanic in mechanics:
+		if mechanic not in MECHANICS: errors.append("Unknown mechanic: "+mechanic)
+	if (has_mechanic("push") or has_mechanic("ants")) and 1 not in active_layers:
+		errors.append("Ground mechanics require the surface layer.")
+	for key in ["beetle","ball","soil","seed","worm","caterpillar"]:
+		var cell: Variant = initial_state.get(key,ABSENT)
+		if cell!=ABSENT and not _inside(cell): errors.append("Invalid initial position: "+key)
+		if key in ["beetle","ball","soil"] and cell in obstacles:
+			errors.append("Initial object overlaps an obstacle: "+key)
+	if has_mechanic("push") and not _inside(initial_state.get("beetle",ABSENT)):
+		errors.append("Push levels require a beetle on the board.")
+	if has_mechanic("canopy"):
+		if 0 not in active_layers: errors.append("Canopy mechanics require the canopy layer.")
+		if eat_limit<1: errors.append("Canopy bite limit must be positive.")
+		if not canopy_nodes.has(canopy_root): errors.append("Canopy root must refer to a canopy node.")
+		if not canopy_nodes.has(initial_state.get("caterpillar",ABSENT)):
+			errors.append("Caterpillar must start on a canopy node.")
+		if initial_state.get("facing",Vector2i.ZERO) not in DIRECTIONS:
+			errors.append("Caterpillar facing must be a cardinal direction.")
+		if initial_state.get("seed",ABSENT)==ABSENT and not canopy_nodes.has(seed_anchor):
+			errors.append("A suspended seed requires a canopy anchor.")
+	for cell in canopy_nodes:
+		if not _inside(cell) or canopy_nodes[cell] not in ["wood","twig","stem","leaf"]:
+			errors.append("Invalid canopy node: %s" % cell)
+	for edge in canopy_edges:
+		if not edge is Array or edge.size()!=2:
+			errors.append("Canopy edges must contain two node positions.")
+		elif not canopy_nodes.has(edge[0]) or not canopy_nodes.has(edge[1]):
+			errors.append("Canopy edge refers to a missing node.")
+		elif (edge[1]-edge[0]) not in DIRECTIONS:
+			errors.append("Canopy edges must join neighbouring cells.")
+	if has_mechanic("roots"):
+		if worm_layers.is_empty() or not _inside(shaft): errors.append("Roots require worm layers and a shaft.")
+		if initial_state.get("worm_layer",-1) not in worm_layers or not _inside(initial_state.get("worm",ABSENT)):
+			errors.append("Worm must start on a configured underground layer.")
+		if not initial_pipes.has(water_source) or not initial_pipes.has(root_outlet):
+			errors.append("Water source and plant outlet must refer to root tiles.")
+		if Vector2i(root_outlet.x,root_outlet.y)!=target:
+			errors.append("Plant outlet must lie below the plant target.")
+	for n in worm_layers:
+		if n<2 or n>4 or n not in active_layers: errors.append("Worm layers must be active underground layers.")
+	for key in initial_pipes:
+		if not _root_cell(key):
+			errors.append("Invalid root tile: %s" % key)
+			continue
+		if key.z not in active_layers: errors.append("Root tile lies on an inactive layer.")
+		var pipe: Variant = initial_pipes[key]
+		if not pipe is Dictionary or not pipe.get("ports") is Array or not pipe.get("elbow") is bool:
+			errors.append("Root tile requires ports and an elbow flag.")
+			continue
+		for port in pipe.ports:
+			if not port is int or port<0 or port>3: errors.append("Root port must be a direction index from 0 to 3.")
+	for key in root_links:
+		var peer: Variant = root_links[key]
+		if not initial_pipes.has(key) or not initial_pipes.has(peer):
+			errors.append("Vertical root link refers to a missing tile.")
+		elif root_links.get(peer)!=key:
+			errors.append("Vertical root links must be paired in both directions.")
+		elif _root_cell(key) and _root_cell(peer) and (key.x!=peer.x or key.y!=peer.y or absi(key.z-peer.z)!=1):
+			errors.append("Vertical root links must connect the same cell on adjacent layers.")
+	if has_mechanic("ants") and ant_tiles.is_empty(): errors.append("Ant mechanics require a trail.")
+	for cell in ant_tiles:
+		if not _inside(cell) or cell in obstacles: errors.append("Ant tile must be an unblocked board cell.")
+		var tile: Variant = ant_tiles[cell]
+		if not tile is Dictionary:
+			errors.append("Ant tile must define its directions and turnable flag.")
+		elif tile.get("incoming") not in DIRECTIONS or tile.get("outgoing") not in DIRECTIONS or not tile.get("turnable") is bool:
+			errors.append("Ant tile requires cardinal incoming/outgoing directions and a turnable flag.")
+	for requirement in plant_requirements:
+		if requirement not in PLANT_CONDITIONS: errors.append("Unknown plant condition: "+requirement)
+		if requirement=="light" and not has_mechanic("canopy"): errors.append("Light condition requires canopy mechanics.")
+		if requirement=="water" and not has_mechanic("roots"): errors.append("Water condition requires root mechanics.")
+	if goal_requirements.is_empty(): errors.append("Level must define a completion goal.")
+	for requirement in goal_requirements:
+		if requirement not in GOAL_CONDITIONS: errors.append("Unknown goal condition: "+requirement)
+		if requirement in ["pupa","safe_canopy"] and not has_mechanic("canopy"):
+			errors.append("Canopy goal conditions require canopy mechanics.")
+	if ending not in ["bloom","butterfly"]: errors.append("Unknown ending: "+ending)
+	if ending=="butterfly" and (not has_mechanic("canopy") or 1 not in active_layers):
+		errors.append("Butterfly ending requires canopy and surface layers.")
+	return errors
+
+func _inside(cell: Variant) -> bool:
+	return cell is Vector2i and cell.x>=0 and cell.y>=0 and cell.x<BOARD_SIZE and cell.y<BOARD_SIZE
+
+func _root_cell(cell: Variant) -> bool:
+	return cell is Vector3i and cell.x>=0 and cell.y>=0 and cell.x<BOARD_SIZE and cell.y<BOARD_SIZE and cell.z>=2 and cell.z<=4
