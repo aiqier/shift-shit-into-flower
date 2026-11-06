@@ -23,6 +23,7 @@ var facing := Vector2i(1,0)
 var eaten: Array[Vector2i] = []
 var pupated := false
 const BELT_SECONDS := 0.42
+const ANT_VISUAL_SECONDS := 1.4
 var belt_clock := 0.0
 var cargo_motion: Dictionary = {}
 var ball_carried := false
@@ -172,9 +173,7 @@ func draw_surface(cell: Vector2i,p: Vector2) -> void:
 		var v := Vector2(dir.x-dir.y,(dir.x+dir.y)*0.5)*12
 		draw_line(p-v,p+v,Color("4d573c"),2)
 		draw_line(p+v,p+v-v.rotated(0.7)*0.5,Color("4d573c"),2)
-		for i in range(2):
-			var ap := p+Vector2((fmod(belt_clock*22+i*14,28.0)-14.0)*(dir.x-dir.y),3+(fmod(belt_clock*22+i*14,28.0)-14.0)*(dir.x+dir.y)*0.5)
-			draw_rect(Rect2(ap,Vector2(3,2)),Color("282e28"))
+		draw_ant_belt(cell,dir)
 	if cell==BEND:
 		draw_arc(p,12,0,TAU,16,Color("dec18a"),2)
 	if cell in BAFFLES: rock(p)
@@ -191,6 +190,34 @@ func draw_surface(cell: Vector2i,p: Vector2) -> void:
 		for d in [Vector2(-6,-34),Vector2(6,-34),Vector2(0,-40),Vector2(0,-28)]:
 			draw_rect(Rect2(p+d-Vector2(4,4),Vector2(8,8)),Color("efd9b5"))
 		draw_rect(Rect2(p+Vector2(-3,-37),Vector2(6,6)),Color("e2b25c"))
+
+func draw_ant_belt(cell: Vector2i, direction: Vector2i) -> void:
+	var sideways := Vector2(-direction.y,direction.x)
+	var forward := Vector2(direction)
+	var heading := Vector2(direction.x-direction.y,(direction.x+direction.y)*0.5).normalized()
+	var scale_factor := 0.48 if overview else 1.0
+	for row in range(3):
+		# Neighbouring rows are offset by half the spacing between ants.
+		var stagger := 0.5 if row%2==1 else 0.0
+		for i in range(3):
+			var progress := fposmod(belt_clock/ANT_VISUAL_SECONDS+(i+stagger)/3.0,1.0)-0.5
+			var position := Vector2(cell)+forward*progress+sideways*(row-1)*0.22
+			var centre := iso(position,1)
+			var gait := 1.0 if (int(belt_clock*5)+i+row)%2==0 else -1.0
+			draw_belt_ant(centre,heading,scale_factor,gait)
+
+func draw_belt_ant(centre: Vector2,heading: Vector2,scale_factor: float,gait: float) -> void:
+	var side := Vector2(-heading.y,heading.x)
+	var color := Color("27312b")
+	for leg in [-1,0,1]:
+		var root: Vector2 = centre+heading*leg*1.5*scale_factor
+		for sign_value in [-1,1]:
+			var tip: Vector2 = root+(side*sign_value*2.8+heading*gait*sign_value)*scale_factor
+			draw_line(root.round(),tip.round(),color,1)
+	for part in [-1,0,1]:
+		var point: Vector2 = centre+heading*part*2.2*scale_factor
+		var size := Vector2(3,2) if part==-1 else Vector2(2,2)
+		draw_rect(Rect2((point-size*scale_factor/2).round(),(size*scale_factor).ceil()),color)
 
 func draw_underground(cell: Vector2i,p: Vector2,n: int) -> void:
 	var key := Vector3i(cell.x,cell.y,n)
