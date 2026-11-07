@@ -5,12 +5,16 @@ const GameState = preload("res://scripts/game_state.gd")
 const LevelGoals = preload("res://scripts/level_goals.gd")
 const LEVELS = [preload("res://levels/first_push.tres"), preload("res://levels/demo.tres")]
 @export var level: LevelDefinition = preload("res://levels/demo.tres")
+## Horizontal strip of 2:1 grass diamonds. A single diamond texture also works.
+@export var grass_tiles: Texture2D
+## Two frames side by side: upright, then tipped over.
+@export var soil_tablet: Texture2D
 var state: GameState = GameState.new()
 var loaded_definition: LevelDefinition
 
 const SIZE := 8
 const TILE := Vector2(36,18)
-const LAYER_DEPTHS := [0.0,144.0,176.0,208.0,240.0]
+const LAYER_DEPTHS := [0.0,84.0,116.0,148.0,180.0]
 const SOIL_THICKNESS := 32.0
 const DIRECTIONS := [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,1),Vector2i(1,0)]
 const KEYS := ["Q","E","A","D"]
@@ -34,10 +38,13 @@ const SALMON := Color("e07a5f")
 const SLATE := Color("4a4e69")
 const CREAM := LEAF
 const MUTED := GRASS
-const CANOPY_SHAKE_SECONDS := 0.4
-const CANOPY_FALL_SECONDS := 0.85
 var canopy_font: Font
 const SEED_FALL_SECONDS := 0.85
+const LEAF_FALL_SECONDS := 0.78
+const BITE_SECONDS := 0.20
+const PUPA_FILL_HOLD := 0.22
+const PUPA_GROW_SECONDS := 0.36
+const PUPA_BREATH_SECONDS := 2.4
 const SHIFT_SECONDS := 0.65
 const END_BLOOM_START := SHIFT_SECONDS
 const BLOOM_SECONDS := 2.2
@@ -62,10 +69,18 @@ var ending_time := -1.0
 var level_complete := false
 const BELT_SECONDS := 0.42
 const ANT_VISUAL_SECONDS := 1.4
+const ANT_EDGE_EXTENSION := 0.55
 var belt_clock := 0.0
 var hover := Vector2i(-1,-1)
 var history: Array[Dictionary] = []
 var overview := false
+var slide_age := 1.0
+var slide_from := Vector2i.ZERO
+var slide_to := Vector2i.ZERO
+const SLIDE_SECONDS := 0.22
+const DUNG_SHAPE_SECONDS := 0.22
+const DUNG_PUSH_SECONDS := 0.25
+const DUNG_DELIVERY_SECONDS := 0.95
 var font: Font
 
 func _ready() -> void:
@@ -89,6 +104,7 @@ func load_level(definition: Resource) -> bool:
 	level=loaded_definition.duplicate(true) as LevelDefinition
 	state=GameState.from_level(level) as GameState
 	history.clear()
+	slide_age=1.0
 	ending_time=-1.0
 	level_complete=false
 	belt_clock=0.0
@@ -126,18 +142,27 @@ func next_layer() -> int:
 
 func _process(delta: float) -> void:
 	belt_clock+=delta
+	if state.bite_age>=0:
+		state.bite_age+=delta
+		if state.bite_age>=BITE_SECONDS: state.bite_age=-1.0
+	if state.pupated: state.pupa_age+=delta
+	slide_age=minf(1.0,slide_age+delta/SLIDE_SECONDS)
 	advance_view(delta)
 	if ending_time>=0:
 		advance_ending(delta)
 		queue_redraw()
 		return
+	if state.dung_delivery_age>=0:
+		state.dung_delivery_age+=delta
+		if state.dung_delivery_age>=DUNG_DELIVERY_SECONDS: deposit_dung()
 	if level.has_mechanic("ants"): tick_conveyors(delta)
+	advance_ball_push(delta)
 	if level.has_mechanic("canopy"): advance_canopy(delta)
 	if state.soil_delivered:
 		state.soil_scatter_age=minf(state.soil_scatter_age+delta,1.0)
 		if state.seed==level.target: state.root_growth=minf(state.root_growth+delta/1.25,1.0)
 	recompute()
-	if state.goal_reached:
+	if state.goal_reached and slide_age>=1.0:
 		ending_time=0.0
 		change_view(1,false,true)
 	queue_redraw()
@@ -156,61 +181,57 @@ func flower_progress() -> float:
 	return clampf((ending_time-END_BLOOM_START)/BLOOM_SECONDS,0,1)
 
 func canopy_present(cell: Vector2i) -> bool:
-	return level.canopy_nodes.has(cell) and cell not in state.eaten and not state.fallen_canopy.has(cell)
+	return level.canopy_nodes.get(cell)=="leaf" and cell not in state.eaten and not state.fallen_leaves.has(cell)
 
 func canopy_step_allowed(from: Vector2i, to: Vector2i) -> bool:
 	if not canopy_present(from) or not canopy_present(to): return false
+	if to==level.seed_anchor and state.seed_fall<0 and not inside(state.seed): return false
 	return [from,to] in level.canopy_edges or [to,from] in level.canopy_edges
 
-func canopy_biteable(cell: Vector2i) -> bool:
-	return canopy_present(cell) and level.canopy_nodes[cell] in ["stem","leaf"]
-
-func canopy_supported(excluded: Vector2i=Vector2i(-9,-9)) -> Dictionary:
-	var supported: Dictionary={}
-	if not canopy_present(level.canopy_root) or excluded==level.canopy_root: return supported
-	var pending: Array[Vector2i]=[level.canopy_root]
-	supported[level.canopy_root]=true
-	while not pending.is_empty():
-		var at: Vector2i=pending.pop_front()
-		for edge in level.canopy_edges:
-			if at not in edge: continue
-			var next: Vector2i=edge[1] if edge[0]==at else edge[0]
-			if next==excluded or not canopy_present(next) or supported.has(next): continue
-			supported[next]=true
-			pending.append(next)
-	return supported
-
-func preview_canopy_drop(target: Vector2i) -> Array[Vector2i]:
-	var dropped: Array[Vector2i]=[]
-	if not canopy_biteable(target): return dropped
-	var supported := canopy_supported(target)
-	for cell in level.canopy_nodes:
-		if cell!=target and canopy_present(cell) and not supported.has(cell): dropped.append(cell)
-	return dropped
-
 func canopy_open(cell: Vector2i) -> bool:
-	return cell in state.eaten or (state.fallen_canopy.has(cell) and float(state.fallen_canopy[cell])>=CANOPY_SHAKE_SECONDS+0.2)
+	return cell in state.eaten or float(state.fallen_leaves.get(cell,-1.0))>=0.25
 
-func canopy_open_cells() -> Array[Vector2i]:
-	var cells: Array[Vector2i]=state.eaten.duplicate()
-	for cell in state.fallen_canopy:
-		if canopy_open(cell): cells.append(cell)
-	return cells
+func ground_receives_light(cell: Vector2i) -> bool:
+	if not inside(cell): return false
+	var above := cell-level.sunlight_offset
+	return not level.canopy_nodes.has(above) or canopy_open(above)
+
+func surface_light_tint(cell: Vector2i) -> Color:
+	return Color(1.04,1.0,0.95) if ground_receives_light(cell) else Color(0.78,0.84,0.83)
+
+func leaves_losing_support(removed: Vector2i) -> Array[Vector2i]:
+	var supported: Dictionary={}
+	var pending: Array[Vector2i]=[]
+	for cell in level.canopy_mounts:
+		if cell!=removed and canopy_present(cell):
+			supported[cell]=true
+			pending.append(cell)
+	while not pending.is_empty():
+		var cell: Vector2i=pending.pop_back()
+		for edge in level.canopy_edges:
+			if cell not in edge: continue
+			var neighbour: Vector2i=edge[1] if edge[0]==cell else edge[0]
+			if neighbour!=removed and canopy_present(neighbour) and not supported.has(neighbour):
+				supported[neighbour]=true
+				pending.append(neighbour)
+	var detached: Array[Vector2i]=[]
+	for cell in level.canopy_nodes:
+		if cell!=removed and canopy_present(cell) and not supported.has(cell): detached.append(cell)
+	return detached
 
 func advance_canopy(delta: float) -> void:
-	for cell in state.fallen_canopy:
-		state.fallen_canopy[cell]=minf(float(state.fallen_canopy[cell])+delta,CANOPY_SHAKE_SECONDS+CANOPY_FALL_SECONDS)
-	if state.seed_release_age<0 or state.seed==level.target: return
-	state.seed_release_age+=delta
-	if state.seed_release_age<CANOPY_SHAKE_SECONDS: return
-	state.seed_fall=clampf((state.seed_release_age-CANOPY_SHAKE_SECONDS)/SEED_FALL_SECONDS,0,1)
+	for cell in state.fallen_leaves:
+		state.fallen_leaves[cell]=minf(float(state.fallen_leaves[cell])+delta/LEAF_FALL_SECONDS,1.0)
+	if state.seed_fall<0 or state.seed_fall>=1: return
+	state.seed_fall=minf(state.seed_fall+delta/SEED_FALL_SECONDS,1.0)
 	if state.seed_fall>=1:
-		state.seed=level.target
-		state.message="The unsupported branch fell. The bean landed in the pit."
+		state.seed=level.seed_anchor
+		if not state.fallen_leaves.has(state.caterpillar):
+			state.message="The seed fell straight down through the missing leaf."
 
 func target_origin(n: int) -> Vector2:
 	if overview: return Vector2(480,170+LAYER_DEPTHS[n]*0.8)
-	var anchor_y := 180.0 if state.layer==0 else 210.0
+	var anchor_y := 240.0 if state.layer==0 else 210.0
 	return Vector2(480,anchor_y+LAYER_DEPTHS[n]-LAYER_DEPTHS[state.layer])
 
 func origin(n: int) -> Vector2:
@@ -231,7 +252,8 @@ func change_view(next_layer: int, next_overview: bool, force: bool=false) -> voi
 	view_offset_from=view_offset
 	view_direction=1.0 if next_layer>=state.layer else -1.0
 	view_snapshot=null
-	if DisplayServer.get_name()!="headless":
+	var following_butterfly := ending_time>=END_CUT and state.layer==0 and next_layer==1
+	if DisplayServer.get_name()!="headless" and not following_butterfly:
 		var frame := get_viewport().get_texture().get_image()
 		if frame!=null and not frame.is_empty(): view_snapshot=ImageTexture.create_from_image(frame)
 	view_origins=positions
@@ -296,6 +318,9 @@ func _draw() -> void:
 		if n!=state.layer and n in level.active_layers: draw_board(n,false)
 	draw_board(state.layer,true)
 	if state.layer==1 and not overview: draw_sunbeams()
+	if state.layer in [0,1]:
+		draw_falling_canopy()
+		draw_canopy_seed()
 	if state.layer>=2: draw_active_roots()
 	if not overview and ending_time<0: draw_preview()
 	if ending_time>=0 and level.ending=="butterfly": draw_ending_butterfly()
@@ -317,11 +342,12 @@ func draw_board(n: int, active: bool) -> void:
 		draw_canopy_board(active)
 		return
 	var thickness := SOIL_THICKNESS*grid_scale()
-	var side_left := (FOREST if n==1 else SOIL) if active else SOIL_DARK
-	var side_right := (FOREST_DEEP if n==1 else SOIL_DARK) if active else SOIL_DARK.lerp(FOREST_DEEP,0.15)
+	var side_left := (FOREST.lerp(GRASS,0.22) if n==1 else SOIL) if active else SOIL_DARK
+	var side_right := (FOREST if n==1 else SOIL_DARK) if active else SOIL_DARK.lerp(FOREST_DEEP,0.15)
 	poly([left,front,front+Vector2(0,thickness),left+Vector2(0,thickness)],side_left)
 	poly([front,right,right+Vector2(0,thickness),front+Vector2(0,thickness)],side_right)
 	var seam := Color(CLAY,0.3 if active else 0.23)
+	if n==1 and active: seam=Color(GRASS,0.55)
 	draw_line(left+Vector2(0,thickness),front+Vector2(0,thickness),seam,grid_scale())
 	draw_line(front+Vector2(0,thickness),right+Vector2(0,thickness),seam,grid_scale())
 	for depth in range(15):
@@ -330,37 +356,20 @@ func draw_board(n: int, active: bool) -> void:
 			if y<0 or y>=8: continue
 			var cell := Vector2i(x,y)
 			var p := iso(Vector2(cell),n)
+			var light_tint := surface_light_tint(cell) if n==1 and active else Color.WHITE
 			var col: Color
 			if n==1: col=GRASS if (x+y)%2==0 else GRASS.lerp(FOREST,0.13)
 			else: col=SOIL if (x+y)%2==0 else SOIL.lerp(CLAY,0.16)
 			if not active: col=col.lerp(SOIL_DARK,0.82)
-			diamond(p,col,col.lerp(SOIL_DARK,0.22))
+			diamond(p,col*light_tint,col.lerp(SOIL_DARK,0.22))
 			if not active: continue
-			if n==1: draw_surface(cell,p)
+			if n==1:
+				if cell!=level.target: draw_grass_tile(cell,p,light_tint)
+				draw_surface(cell,p)
 			else: draw_underground(cell,p,n)
 	if n==1 and active:
 		draw_cargo()
-		if state.seed_fall>=0 and state.seed!=level.target:
-			var landing := iso(Vector2(level.target),1)
-			draw_bean(landing-Vector2(0,76*(1.0-state.seed_fall*state.seed_fall)))
 	label_at(right+Vector2(12,5),str(n+1),12,BRANCH if active else FOREST)
-
-func canopy_visual_position(cell: Vector2i) -> Vector2:
-	var p := iso(Vector2(cell),0)
-	if not state.fallen_canopy.has(cell): return p
-	var age: float=state.fallen_canopy[cell]
-	if age<CANOPY_SHAKE_SECONDS: return p+Vector2(sin(age*36)*2,cos(age*27))
-	var t := clampf((age-CANOPY_SHAKE_SECONDS)/CANOPY_FALL_SECONDS,0,1)
-	return p+Vector2(18*t,82*t*t)*grid_scale()
-
-func canopy_opacity(cell: Vector2i) -> float:
-	if not state.fallen_canopy.has(cell): return 1.0
-	return 1.0-clampf((float(state.fallen_canopy[cell])-CANOPY_SHAKE_SECONDS)/CANOPY_FALL_SECONDS,0,1)
-
-func canopy_tint(color: Color, cell: Vector2i, active: bool) -> Color:
-	var result := color if active else color.lerp(FOREST_DEEP,0.65)
-	result.a*=canopy_opacity(cell)
-	return result
 
 func draw_canopy_leaf(p: Vector2, color: Color, scale_factor: float) -> void:
 	var points: Array=[]
@@ -374,85 +383,122 @@ func draw_canopy_leaf(p: Vector2, color: Color, scale_factor: float) -> void:
 		draw_line(p+Vector2(-8,0)*scale_factor,p+Vector2(-14,side*7)*scale_factor,veins,scale_factor)
 		draw_line(p+Vector2(6,0)*scale_factor,p+Vector2(1,side*8)*scale_factor,veins,scale_factor)
 
-func draw_canopy_actor(p: Vector2, alpha: float=1.0) -> void:
-	if state.pupated:
-		if not state.canopy_stranded: draw_pupa(p)
+func draw_canopy_actor(p: Vector2) -> void:
+	if state.pupated and state.pupa_age>=PUPA_FILL_HOLD:
+		draw_pupa(p)
 		return
+	var scale_factor := grid_scale()
 	var axis := Vector2(state.facing.x-state.facing.y,(state.facing.x+state.facing.y)*0.5).normalized()
-	for i in range(5):
-		var segment := p+axis*(i-2)*5-Vector2(3,8)
-		var color := SPROUT if i%2==0 else GRASS
-		color.a=alpha
-		draw_rect(Rect2(segment-Vector2.ONE,Vector2(8,10)),Color(FOREST,alpha))
-		draw_rect(Rect2(segment,Vector2(6,8)),color)
-	var nose := p+Vector2((state.facing.x-state.facing.y)*14,(state.facing.x+state.facing.y)*7)
-	draw_circle(nose,3,Color(FOREST,alpha))
+	var bite := sin(PI*state.bite_age/BITE_SECONDS) if state.bite_age>=0 else 0.0
+	var reach := axis*12.0*bite*scale_factor
+	var centre := p-Vector2(0,6)*scale_factor
+	var spacing := 8.0*scale_factor
+	var body_start := centre-axis*(level.eat_limit*0.5)*spacing
+	var head := body_start+axis*level.eat_limit*spacing+reach
+	var neck := body_start+axis*(level.eat_limit-1)*spacing+reach*0.45
+	draw_line(neck,head,FOREST,5*scale_factor)
+	for i in range(level.eat_limit):
+		var segment := body_start+axis*i*spacing+reach*(0.45*(i+1)/level.eat_limit)
+		var filled := i<state.eaten.size()
+		var color := FOREST if filled else SPROUT
+		draw_rect(Rect2(segment-Vector2(4,5)*scale_factor,Vector2(9,11)*scale_factor),FOREST_DEEP)
+		draw_rect(Rect2(segment-Vector2(3,4)*scale_factor,Vector2(7,9)*scale_factor),color)
+		draw_rect(Rect2(segment-Vector2(2,3)*scale_factor,Vector2(4,2)*scale_factor),GRASS if filled else LEAF)
+	draw_circle(head,6*scale_factor,FOREST_DEEP)
+	draw_circle(head,4.8*scale_factor,SPROUT.lerp(SAND,0.36))
+	var eye := head+(axis*2+Vector2(0,-1))*scale_factor
+	draw_rect(Rect2(eye,Vector2.ONE*2*scale_factor),FOREST_DEEP)
+	if bite>0.35:
+		var mouth := head+(axis*4+Vector2(0,1))*scale_factor
+		draw_circle(mouth,2*scale_factor,FOREST_DEEP)
 
 func draw_canopy_board(active: bool) -> void:
 	var scale_factor := grid_scale()
-	# The grid is only a guide: visible branches and leaves are the walkable support.
-	for x in range(SIZE):
-		for y in range(SIZE):
-			diamond(iso(Vector2(x,y),0),Color(FOREST_DEEP,0.08),Color(LEAF,0.15))
+	var leaf_color := LEAF if active else LEAF.lerp(FOREST_DEEP,0.65)
+	var branch_color := BRANCH if active else BRANCH.lerp(FOREST_DEEP,0.65)
+	var guide_color := Color(LEAF,0.24 if active else 0.12)
+	var grid_max := SIZE-0.5
+	for i in range(SIZE+1):
+		var line := i-0.5
+		draw_line(iso(Vector2(line,-0.5),0),iso(Vector2(line,grid_max),0),guide_color)
+		draw_line(iso(Vector2(-0.5,line),0),iso(Vector2(grid_max,line),0),guide_color)
+	for cell in level.canopy_nodes:
+		var p := iso(Vector2(cell),0)
+		if canopy_present(cell):
+			diamond(p,Color(FOREST,0.25),FOREST)
+		elif canopy_open(cell):
+			diamond(p,Color(SOIL_DARK,0.35),Color(LEAF,0.3))
+	draw_canopy_mounts(branch_color,scale_factor)
 	for edge in level.canopy_edges:
 		var a: Vector2i=edge[0]
 		var b: Vector2i=edge[1]
-		if a in state.eaten or b in state.eaten: continue
-		if canopy_opacity(a)<=0 or canopy_opacity(b)<=0: continue
-		var from := canopy_visual_position(a)
-		var to := canopy_visual_position(b)
-		var thick: bool = level.canopy_nodes[a]=="wood" and level.canopy_nodes[b]=="wood"
-		var thin: bool = level.canopy_nodes[a] in ["stem","leaf"] or level.canopy_nodes[b] in ["stem","leaf"]
-		var width := 13.0 if thick else 4.0 if thin else 7.0
-		var color := canopy_tint(BRANCH,a,active)
-		color.a=minf(color.a,canopy_opacity(b))
-		draw_line(from,to,Color(SOIL,color.a), (width+3)*scale_factor)
-		draw_line(from,to,color,width*scale_factor)
-		var highlight := SAND
-		highlight.a=color.a*0.5
-		draw_line(from-Vector2(0,2)*scale_factor,to-Vector2(0,2)*scale_factor,highlight,scale_factor)
+		var has_a := canopy_present(a)
+		var has_b := canopy_present(b)
+		if not has_a and not has_b: continue
+		var from := iso(Vector2(a),0)
+		var to := iso(Vector2(b),0)
+		# A missing leaf leaves a short branch stub at its neighbour.
+		if not has_a: from=from.lerp(to,0.62)
+		if not has_b: to=to.lerp(from,0.62)
+		draw_line(from,to,SOIL,9*scale_factor)
+		draw_line(from,to,branch_color,5*scale_factor)
 	for cell in level.canopy_nodes:
-		if cell in state.eaten or canopy_opacity(cell)<=0: continue
-		var p := canopy_visual_position(cell)
-		var kind: String=level.canopy_nodes[cell]
-		if kind=="leaf":
-			draw_canopy_leaf(p,canopy_tint(LEAF,cell,active),scale_factor)
-		elif kind=="stem":
-			# Pale notches show chewable petioles on the actual connection.
-			draw_rect(Rect2(p-Vector2(5,4)*scale_factor,Vector2(10,8)*scale_factor),canopy_tint(BRANCH,cell,active))
-			draw_line(p+Vector2(-3,-4)*scale_factor,p+Vector2(1,0)*scale_factor,canopy_tint(FOREST_DEEP,cell,active),2*scale_factor)
-		else:
-			draw_rect(Rect2(p-Vector2(3,3)*scale_factor,Vector2(6,6)*scale_factor),canopy_tint(BRANCH,cell,active))
-	if active or overview:
-		draw_hanging_seed()
-		draw_canopy_actor(canopy_visual_position(state.caterpillar),canopy_opacity(state.caterpillar))
-		if active and not overview and ending_time<0: draw_bite_counter()
+		if canopy_present(cell):
+			draw_canopy_leaf(iso(Vector2(cell),0),leaf_color,scale_factor*0.82)
+	if (active or overview) and canopy_present(state.caterpillar):
+		draw_canopy_actor(iso(Vector2(state.caterpillar),0))
+
+func draw_canopy_mounts(color: Color, scale_factor: float) -> void:
+	for cell in level.canopy_mounts:
+		var fork := iso(level.canopy_mounts[cell],0)
+		var leaf := iso(Vector2(cell),0)
+		var direction := (leaf-fork).normalized()*scale_factor
+		var side := direction.orthogonal()
+		var trunk := PackedVector2Array([fork-direction*22+side*12,fork,fork-side*20])
+		draw_polyline(trunk,SOIL,13*scale_factor)
+		draw_polyline(trunk,color,8*scale_factor)
+		if not canopy_present(cell): leaf=fork.lerp(leaf,0.62)
+		draw_line(fork,leaf,SOIL,9*scale_factor)
+		draw_line(fork,leaf,color,5*scale_factor)
+
+func falling_leaf_position(cell: Vector2i, progress: float) -> Vector2:
+	return iso(Vector2(cell),0).lerp(iso(Vector2(cell),1),progress*progress)
+
+func draw_falling_canopy() -> void:
+	if state.fallen_leaves.is_empty(): return
+	var scale_factor := grid_scale()
+	for edge in level.canopy_edges:
+		var a: Vector2i=edge[0]
+		var b: Vector2i=edge[1]
+		var progress := float(state.fallen_leaves.get(a,1.0))
+		if progress>=1.0 or float(state.fallen_leaves.get(b,1.0))>=1.0: continue
+		var opacity := 1.0-smoothstep(0.65,1.0,progress)
+		draw_line(falling_leaf_position(a,progress),falling_leaf_position(b,progress),Color(BRANCH,opacity),5*scale_factor)
+	for cell in state.fallen_leaves:
+		var progress: float=state.fallen_leaves[cell]
+		if progress>=1.0: continue
+		var p := falling_leaf_position(cell,progress)
+		var opacity := 1.0-smoothstep(0.65,1.0,progress)
+		draw_canopy_leaf(p,Color(LEAF,opacity),scale_factor*0.82)
+		if cell==state.caterpillar: draw_canopy_actor(p)
 
 func canopy_text(p: Vector2, value: String, size: int=15, color: Color=CREAM) -> void:
 	draw_string(canopy_font,p,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
-func draw_bite_counter() -> void:
-	var remaining := level.eat_limit-state.eaten.size()
-	var p := iso(Vector2(state.caterpillar),0)+Vector2(-100,-90)
-	draw_rect(Rect2(p,Vector2(206,57)),SOIL_DARK)
-	var color := SALMON if remaining<=1 else LEAF
-	var caption := "剩余 %d 口 · 走路不消耗" % remaining
-	if remaining==1: caption="最后 1 口：吃完立即化蛹"
-	elif state.pupated: caption="已化蛹 · 无法继续行动"
-	if state.canopy_stranded: caption="失去支撑！按 Z 撤销"
-	canopy_text(p+Vector2(10,21),caption,14,color)
-	for i in range(level.eat_limit):
-		var rect := Rect2(p+Vector2(11+i*62,32),Vector2(54,12))
-		draw_rect(rect,color if i<remaining else FOREST_DEEP)
-
 func canopy_preview_target() -> Vector2i:
-	if canopy_biteable(hover) and hover-state.caterpillar in eat_directions(): return hover
+	if canopy_bite_allowed(hover): return hover
 	var ahead := state.caterpillar+state.facing
-	return ahead if canopy_biteable(ahead) else Vector2i(-9,-9)
+	return ahead if canopy_present(ahead) else Vector2i(-9,-9)
 
 func draw_canopy_preview() -> void:
-	canopy_text(Vector2(25,140),"粗树枝支撑枝叶；右键或 J / K / L 咬细叶柄、叶片。",14,MUTED)
-	if state.pupated or state.canopy_stranded: return
+	canopy_text(Vector2(25,140),"沿枝条爬行，右键相邻叶子进食。鼠标停在格子上可看对应的地面位置。",14,LEAF)
+	if inside(hover) and 1 in level.active_layers:
+		var above := iso(Vector2(hover),0)
+		var below := iso(Vector2(hover),1)
+		var guide := Color(SUN,0.65)
+		diamond(above,Color(SUN,0.0),guide)
+		diamond(below,Color(SUN,0.12),guide)
+	if state.pupated or not canopy_present(state.caterpillar): return
 	for i in range(4):
 		var cell: Vector2i=state.caterpillar+DIRECTIONS[i]
 		if canopy_step_allowed(state.caterpillar,cell):
@@ -461,51 +507,57 @@ func draw_canopy_preview() -> void:
 	var directions := eat_directions()
 	for i in range(directions.size()):
 		var cell := state.caterpillar+directions[i]
-		if canopy_biteable(cell): label_at(iso(Vector2(cell),0)+Vector2(-5,-9),["J","K","L"][i],12,BRANCH)
+		if canopy_present(cell): label_at(iso(Vector2(cell),0)+Vector2(-5,-9),["J","K","L"][i],12,BRANCH)
 	var target := canopy_preview_target()
-	var text := "鼠标移到相邻细叶柄或叶片：预览掉落范围；右键咬。J / K / L 也可咬。"
-	var warning := "走路不消耗口数；黄色轮廓表示这一口之后会失去支撑的部分。"
-	var color := BRANCH
+	var caption := "种子挡住了这格，可以沿旁边的枝条绕行。"
+	if state.seed_fall>=0 or inside(state.seed): caption="继续吃相邻的叶子，吃饱后化蛹。"
 	if inside(target):
-		var dropped := preview_canopy_drop(target)
 		outline_cell(target,BRANCH)
-		for cell in dropped: outline_cell(cell,BRANCH)
-		text="右键咬这里：消耗 1 口，另有 %d 格枝叶将晃动并掉落。" % dropped.size()
-		if dropped.is_empty(): warning="其余枝叶仍与主枝相连，会继续悬挂。"
-		if level.seed_anchor in dropped: warning="种子随失去支撑的枝叶落下；缺口让阳光照到地面。"
-		if state.caterpillar in dropped:
-			warning="危险：脚下也会掉落！这口会让毛毛虫失去支撑；可按 Z 撤销。"
-			color=SALMON
-	if level.eat_limit-state.eaten.size()==1: text="最后一口，吃完立即化蛹！  "+text
-	draw_rect(Rect2(24,622,912,74),SOIL_DARK)
-	canopy_text(Vector2(36,648),text,15,color)
-	canopy_text(Vector2(36,678),warning,14,MUTED)
+		if target==level.seed_anchor and state.seed_fall<0 and not inside(state.seed):
+			caption="种子挡住了这格。吃掉托住它的叶子，种子会垂直落下。"
+		else:
+			caption="吃掉这片叶子后，这一格会变成缺口。"
+		var detached := leaves_losing_support(target)
+		if not detached.is_empty(): caption+="  另有 %d 片断开的叶子会落下。" % detached.size()
+		if state.caterpillar in detached: caption="这口会让你脚下的叶子也掉落。"
+	if level.eat_limit-state.eaten.size()==1: caption="最后一口会化蛹。  "+caption
+	draw_rect(Rect2(24,622,912,50),SOIL_DARK)
+	canopy_text(Vector2(36,653),caption,15,BRANCH)
 
-func draw_hanging_seed() -> void:
-	if state.seed==level.target: return
-	var hanging := iso(Vector2(level.target),0)-Vector2(0,14)
-	if state.seed_release_age<0:
-		var anchor := canopy_visual_position(level.seed_anchor)
-		draw_line(anchor,hanging,SAND,3)
-		draw_line(anchor,hanging,BRANCH,1)
-		draw_bean(hanging)
-	elif state.seed_release_age<CANOPY_SHAKE_SECONDS:
-		draw_bean(hanging+Vector2(sin(state.seed_release_age*36)*2,0))
-	elif state.seed_fall<0.65:
-		draw_bean(hanging+Vector2(0,65*state.seed_fall*state.seed_fall))
+func draw_canopy_seed() -> void:
+	if not level.has_mechanic("canopy") or inside(state.seed): return
+	var cell := Vector2(level.seed_anchor)
+	var start := iso(cell,0)-Vector2(0,12)*grid_scale()
+	if state.seed_fall<0:
+		if state.layer==0:
+			draw_bean(start)
+			canopy_text(start+Vector2(15,-8),"种子",12,BRANCH)
+		return
+	var landing := iso(cell,1)
+	draw_bean(start.lerp(landing,state.seed_fall*state.seed_fall))
 
 func draw_pupa(p: Vector2) -> void:
-	var shake := sin(ending_time*32)*1.2 if ending_time>=END_CANOPY+SHIFT_SECONDS and ending_time<END_EMERGE else 0.0
-	var centre := p+Vector2(shake,-10)
-	draw_line(p-Vector2(0,29),centre-Vector2(0,10),BRANCH,1)
-	var opening := clampf((ending_time-END_EMERGE)/0.65,0,1)*5
+	var waking := ending_time>=END_CANOPY+SHIFT_SECONDS
+	var shake := sin(ending_time*32)*1.2 if waking and ending_time<END_EMERGE else 0.0
+	var breath := 0.5-0.5*cos(TAU*state.pupa_age/PUPA_BREATH_SECONDS) if not waking else 0.0
+	var growth := smoothstep(PUPA_FILL_HOLD,PUPA_FILL_HOLD+PUPA_GROW_SECONDS,state.pupa_age)
+	var scale_factor := grid_scale()*lerpf(0.82,1.48,growth)
+	var shape_scale := Vector2(1.0+0.13*breath,1.0+0.08*breath)*scale_factor
+	var centre := p+Vector2(shake,-10-2*breath)*grid_scale()
+	draw_line(p-Vector2(0,33)*grid_scale(),centre-Vector2(0,10)*shape_scale,BRANCH,grid_scale())
+	var opening := clampf((ending_time-END_EMERGE)/0.65,0,1)*5*scale_factor
 	for side in [-1,1]:
 		var base := centre+Vector2(side*opening,0)
-		poly([base+Vector2(0,-12),base+Vector2(side*6,-7),base+Vector2(side*7,3),base+Vector2(side*3,11),base+Vector2(0,12)],BRANCH if side==-1 else CLAY)
-	if ending_time>=END_CANOPY+SHIFT_SECONDS:
-		draw_polyline(PackedVector2Array([centre+Vector2(-1,-9),centre+Vector2(2,-4),centre+Vector2(-2,1),centre+Vector2(1,7)]),SOIL_DARK,1)
+		var shell := PackedVector2Array()
+		for point in [Vector2(0,-12),Vector2(side*6,-7),Vector2(side*7,3),Vector2(side*3,11),Vector2(0,12)]:
+			shell.append(base+point*shape_scale)
+		draw_colored_polygon(shell,BRANCH if side==-1 else CLAY)
+	if waking:
+		draw_polyline(PackedVector2Array([centre+Vector2(-1,-9)*shape_scale,centre+Vector2(2,-4)*shape_scale,centre+Vector2(-2,1)*shape_scale,centre+Vector2(1,7)*shape_scale]),SOIL_DARK,scale_factor)
 	else:
-		draw_line(centre+Vector2(-5,-3),centre+Vector2(4,2),CLAY,2)
+		for band in [-4,2,7]:
+			var width := 5 if band<7 else 3
+			draw_line(centre+Vector2(-width,band)*shape_scale,centre+Vector2(width,band+1)*shape_scale,SOIL,scale_factor)
 
 func draw_butterfly(p: Vector2, growth: float=1.0) -> void:
 	var flutter := 0.28+0.72*absf(sin(belt_clock*(5 if level_complete else 12)))
@@ -526,17 +578,21 @@ func draw_ending_butterfly() -> void:
 	if ending_time<END_EMERGE: return
 	var pupa := iso(Vector2(state.caterpillar),0)-Vector2(0,10)
 	var lift := pupa-Vector2(0,37)
+	var flower := iso(Vector2(level.target),1)-Vector2(0,39)
+	var departure := iso(Vector2(level.target),0)+Vector2(142,-45)
+	var approach := flower+Vector2(142,-56)
 	if ending_time<END_FLIGHT:
 		var t := (ending_time-END_EMERGE)/(END_FLIGHT-END_EMERGE)
 		draw_butterfly(pupa.lerp(lift,smoothstep(0.0,1.0,t)),0.3+0.7*t)
 	elif ending_time<END_CUT:
 		var t := (ending_time-END_FLIGHT)/(END_CUT-END_FLIGHT)
-		var p := lift.bezier_interpolate(lift+Vector2(-50,-80),lift+Vector2(220,15),lift+Vector2(350,-160),t)
-		draw_butterfly(p)
-	elif ending_time>=END_APPROACH:
-		var flower := iso(Vector2(level.target),1)-Vector2(0,39)
+		draw_butterfly(lift.bezier_interpolate(lift+Vector2(25,-44),departure+Vector2(-42,-24),departure,t))
+	elif ending_time<END_APPROACH:
+		var t := (ending_time-END_CUT)/(END_APPROACH-END_CUT)
+		draw_butterfly(departure.lerp(approach,smoothstep(0.0,1.0,t)))
+	else:
 		var t := clampf((ending_time-END_APPROACH)/(END_ARRIVE-END_APPROACH),0,1)
-		var p := (flower+Vector2(-350,-150)).bezier_interpolate(flower+Vector2(-150,80),flower+Vector2(100,-120),flower,smoothstep(0.0,1.0,t))
+		var p := approach.bezier_interpolate(flower+Vector2(130,12),flower+Vector2(45,18),flower,smoothstep(0.0,1.0,t))
 		draw_butterfly(p)
 
 func draw_ending_hud() -> void:
@@ -571,42 +627,52 @@ func draw_sun_patch(p: Vector2) -> void:
 		draw_line(start,start+Vector2(7,-3)*scale_factor,Color(SUN,0.24),scale_factor)
 
 func draw_sunbeams() -> void:
-	# Open canopy cells project warm light onto the same ground cells.
-	for cell in canopy_open_cells():
-		var landing := iso(Vector2(cell),1)
-		var source := landing+Vector2(-48,-144)
+	for cell in level.canopy_nodes:
+		if not canopy_open(cell): continue
+		var landing_cell: Vector2i=cell+level.sunlight_offset
+		if not inside(landing_cell): continue
+		var landing := iso(Vector2(landing_cell),1)
+		var source := iso(Vector2(cell),0)
+		var across := (landing-source).normalized().orthogonal()
 		var strength := 0.95+0.05*sin(belt_clock*0.8+cell.x)
 		for strip in range(3):
 			var offset := float(strip-1)*13
 			var width := 11.0 if strip==1 else 7.0
-			var top := source+Vector2(offset*0.65,0)
-			var bottom := landing+Vector2(offset,0)
-			draw_polygon(PackedVector2Array([top-Vector2(width*0.55,0),top+Vector2(width*0.55,0),bottom+Vector2(width,0),bottom-Vector2(width,0)]),PackedColorArray([Color(SUN,0),Color(SUN,0),Color(SUN,0.13*strength),Color(SUN,0.13*strength)]))
+			var top := source+across*(offset*0.65)
+			var bottom := landing+across*offset
+			var top_half := across*(width*0.55)
+			var bottom_half := across*width
+			draw_polygon(PackedVector2Array([top-top_half,top+top_half,bottom+bottom_half,bottom-bottom_half]),PackedColorArray([Color(SUN,0),Color(SUN,0),Color(SUN,0.13*strength),Color(SUN,0.13*strength)]))
 		for i in range(9):
 			var t := fposmod(float(i)/9.0-belt_clock*0.065,1.0)
-			var dust := source.lerp(landing,t)+Vector2(sin(i*2.4+belt_clock*0.4)*17,0)
+			var dust := source.lerp(landing,t)+across*(sin(i*2.4+belt_clock*0.4)*17)
 			var opacity := sin(t*PI)*0.48
 			var size := Vector2.ONE*(2 if i%3==0 else 1)
 			draw_rect(Rect2(dust.round(),size),Color(SUN,opacity))
 
 func draw_surface(cell: Vector2i,p: Vector2) -> void:
-	if canopy_open(cell) and cell!=level.target: draw_sun_patch(p)
+	var opened_gap := canopy_open(cell-level.sunlight_offset)
+	if opened_gap and cell!=level.target: draw_sun_patch(p)
 	if cell in ant_track():
-		var dir := ant_direction(cell)
+		var dir: Vector2i=level.ant_tiles[cell].outgoing
 		var route := PackedVector2Array()
 		for point in ant_lane_path(cell,dir,0.0): route.append(iso(Vector2(cell)+point,1))
 		draw_polyline(route,SOIL.lerp(CLAY,0.25),12)
 		draw_polyline(route,BRANCH if state.ant_turns.has(cell) else CLAY,2)
 		var heading := (route[-1]-route[-2]).normalized()
 		var tip := route[-1]-heading*5
+		if state.ant_turns.has(cell):
+			# The marker directs blocked cargo; the ants keep walking their route.
+			heading=(iso(Vector2(cell+ant_direction(cell)),1)-p).normalized()
+			tip=p+heading*14*grid_scale()
 		draw_line(tip,tip-heading.rotated(0.6)*6,FOREST,2)
 		draw_line(tip,tip-heading.rotated(-0.6)*6,FOREST,2)
 		draw_ant_belt(cell,dir)
 	if cell in level.obstacles: rock(p)
 	if cell==level.target:
 		var soil_color := SOIL if state.fertilized else CLAY if state.soil_delivered else SOIL_DARK
-		diamond(p,soil_color,BRANCH)
-		if canopy_open(level.target): draw_sun_patch(p)
+		diamond(p,soil_color*surface_light_tint(cell),BRANCH)
+		if opened_gap: draw_sun_patch(p)
 	if cell==level.target and state.soil_delivered:
 		for i in range(15):
 			var t := float(i)*2.4
@@ -617,8 +683,26 @@ func draw_surface(cell: Vector2i,p: Vector2) -> void:
 			if state.fertilized: grain_color=CLAY if i%2==0 else SOIL
 			draw_rect(Rect2(grain.round(),Vector2(3,2)),grain_color)
 	if cell==state.seed: draw_bean(p)
-	if cell==state.beetle: bug(p)
+	if cell==state.beetle:
+		var push_axis := Vector2.ZERO
+		if not state.ball_push.is_empty():
+			push_axis=(p-iso(Vector2(state.ball_push.beetle_from),1)).normalized()
+		bug(beetle_push_position(p),push_axis)
 	if state.bloomed and cell==level.target: draw_flower(p)
+
+func draw_grass_tile(cell: Vector2i, centre: Vector2, light_tint: Color) -> void:
+	if grass_tiles==null: return
+	var height := float(grass_tiles.get_height())
+	if height<=0.0: return
+	var frame_size := Vector2(height*2.0,height)
+	var variant_count := floori(grass_tiles.get_width()/frame_size.x)
+	if variant_count<1: return
+	var variant := (cell.x*29+cell.y*47+cell.x*cell.y*13)%variant_count
+	var half_tile := TILE*grid_scale()
+	var destination := Rect2(centre-half_tile,half_tile*2.0)
+	var source := Rect2(Vector2(variant*frame_size.x,0),frame_size)
+	draw_texture_rect_region(grass_tiles,destination,source,light_tint)
+	diamond(centre,Color(FOREST,0.0),Color(FOREST,0.32))
 
 func draw_flower(p: Vector2) -> void:
 	var progress := flower_progress()
@@ -656,19 +740,25 @@ func draw_soil(p: Vector2) -> void:
 			offset.y+=sin(belt_clock*5+i)*1.2
 			draw_rect(Rect2((p+offset).round(),Vector2(3,2)),BRANCH if i%3==0 else CLAY)
 		return
-	poly([p+Vector2(-13,-5),p+Vector2(0,1),p+Vector2(0,9),p+Vector2(-13,3)],CLAY)
-	poly([p+Vector2(0,1),p+Vector2(13,-5),p+Vector2(13,3),p+Vector2(0,9)],SOIL)
-	poly([p+Vector2(-13,-5),p+Vector2(0,-12),p+Vector2(13,-5),p+Vector2(0,1)],SAND)
-	draw_line(p+Vector2(-4,-9),p+Vector2(0,-4),SOIL,1)
-	draw_line(p+Vector2(0,-4),p+Vector2(6,-3),SOIL,1)
+	if soil_tablet==null:
+		var height := 8.0 if state.soil_pushed else 24.0
+		draw_rect(Rect2(p+Vector2(-8,4-height),Vector2(16,height)),CLAY)
+		return
+	var frame_size := Vector2(soil_tablet.get_width()*0.5,soil_tablet.get_height())
+	var source_x := frame_size.x if state.soil_pushed else 0.0
+	var pixel_scale := 2.0*grid_scale()
+	var foot := Vector2(frame_size.x*0.5,frame_size.y-3.0)
+	draw_texture_rect_region(soil_tablet,Rect2(p-foot*pixel_scale,frame_size*pixel_scale),Rect2(Vector2(source_x,0),frame_size))
 
-func ant_lane_path(cell: Vector2i, direction: Vector2i, offset: float) -> PackedVector2Array:
+func ant_lane_path(cell: Vector2i, direction: Vector2i, offset: float, edge_extension: float=0.0) -> PackedVector2Array:
 	var outgoing := Vector2(direction)
 	var incoming := Vector2(ant_incoming(cell))
 	var entry_side := Vector2(-incoming.y,incoming.x)*offset
 	var exit_side := Vector2(-outgoing.y,outgoing.x)*offset
-	var entry := -incoming*0.5+entry_side
-	var exit_point := outgoing*0.5+exit_side
+	var entry_length := 0.5 if inside(cell-ant_incoming(cell)) else 0.5+edge_extension
+	var exit_length := 0.5 if inside(cell+direction) else 0.5+edge_extension
+	var entry := -incoming*entry_length+entry_side
+	var exit_point := outgoing*exit_length+exit_side
 	if incoming.dot(outgoing)==0:
 		# Each row follows its own right-angle corner and meets the next tile's row.
 		return PackedVector2Array([entry,entry_side+exit_side,exit_point])
@@ -677,7 +767,7 @@ func ant_lane_path(cell: Vector2i, direction: Vector2i, offset: float) -> Packed
 func draw_ant_belt(cell: Vector2i, direction: Vector2i) -> void:
 	var scale_factor := grid_scale()
 	for row in range(3):
-		var path := ant_lane_path(cell,direction,(row-1)*0.22)
+		var path := ant_lane_path(cell,direction,(row-1)*0.22,ANT_EDGE_EXTENSION)
 		var length := 0.0
 		for segment in range(path.size()-1): length+=path[segment].distance_to(path[segment+1])
 		# Neighbouring rows are offset by half the spacing between ants.
@@ -694,12 +784,14 @@ func draw_ant_belt(cell: Vector2i, direction: Vector2i) -> void:
 				var forward := path[segment+1]-path[segment]
 				var heading := Vector2(forward.x-forward.y,(forward.x+forward.y)*0.5).normalized()
 				var gait := 1.0 if (int(belt_clock*5)+i+row)%2==0 else -1.0
-				draw_belt_ant(iso(position,1),heading,scale_factor,gait)
+				var outside := maxf(maxf(-position.x,-position.y),maxf(position.x-SIZE+1,position.y-SIZE+1))-0.5
+				var opacity := 1.0-clampf(outside/ANT_EDGE_EXTENSION,0.0,1.0)
+				draw_belt_ant(iso(position,1),heading,scale_factor,gait,opacity)
 				break
 
-func draw_belt_ant(centre: Vector2,heading: Vector2,scale_factor: float,gait: float) -> void:
+func draw_belt_ant(centre: Vector2,heading: Vector2,scale_factor: float,gait: float,opacity: float) -> void:
 	var side := Vector2(-heading.y,heading.x)
-	var color := SOIL
+	var color := Color(SOIL,opacity)
 	for leg in [-1,0,1]:
 		var root: Vector2 = centre+heading*leg*1.5*scale_factor
 		for sign_value in [-1,1]:
@@ -709,7 +801,7 @@ func draw_belt_ant(centre: Vector2,heading: Vector2,scale_factor: float,gait: fl
 		var point: Vector2 = centre+heading*part*2.2*scale_factor
 		var size := Vector2(3,2) if part==-1 else Vector2(2,2)
 		var body := Rect2((point-size*scale_factor/2).round(),(size*scale_factor).ceil())
-		draw_rect(body,SALMON)
+		draw_rect(body,Color(SALMON,opacity))
 
 func seed_root_pulse(key: Vector3i) -> float:
 	if not state.seed_connected.has(key): return 0.0
@@ -727,22 +819,60 @@ func draw_root_surface(p: Vector2,v: Vector2,color: Color,pulse: float=0.0) -> v
 	draw_line((p+v*0.22+side).round(),(p+v*0.39+side).round(),grain,1)
 	draw_line((p+v*0.67-side).round(),(p+v*0.80-side).round(),grain,1)
 
+func root_position(cell: Vector2i, n: int) -> Vector2:
+	if level.sliding_roots and slide_age<1.0 and cell==slide_to and n==state.worm_layer:
+		return iso(Vector2(slide_from).lerp(Vector2(slide_to),smoothstep(0.0,1.0,slide_age)),n)
+	return iso(Vector2(cell),n)
+
 func draw_underground(cell: Vector2i,p: Vector2,n: int) -> void:
-	if cell==level.shaft:
+	if level.sliding_roots:
+		var key := Vector3i(cell.x,cell.y,n)
+		if not level.root_region.has_point(cell):
+			diamond(p,SOIL_DARK,SOIL)
+			if cell==level.shaft: draw_lift_hole(p)
+			return
+		diamond(p,SOIL_DARK,CLAY)
+		if not state.pipes.has(key):
+			var scale_factor := grid_scale()
+			var rim := PackedVector2Array([p+Vector2(0,-17)*scale_factor,p+Vector2(34,0)*scale_factor,p+Vector2(0,17)*scale_factor,p+Vector2(-34,0)*scale_factor,p+Vector2(0,-17)*scale_factor])
+			draw_polyline(rim,BRANCH,2*scale_factor)
+			poly([p+Vector2(-33,0)*scale_factor,p+Vector2(0,-16)*scale_factor,p+Vector2(33,0)*scale_factor,p+Vector2(0,-7)*scale_factor],SOIL)
+			label_at(p+Vector2(-16,14)*scale_factor,"EMPTY",9,BRANCH)
+	if cell==level.shaft and not level.sliding_roots:
 		diamond(p,SOIL_DARK,BRANCH)
 		for i in range(3): draw_line(p+Vector2(-7,-5+i*5)*grid_scale(),p+Vector2(7,-5+i*5)*grid_scale(),BRANCH,grid_scale())
+
+func draw_lift_hole(p: Vector2) -> void:
+	var scale_factor := grid_scale()
+	var rim := PackedVector2Array()
+	for i in range(16):
+		var direction := Vector2.from_angle(TAU*i/16.0)
+		rim.append(p+direction*Vector2(17,10)*scale_factor)
+	draw_colored_polygon(rim,SOIL_DARK.darkened(0.55))
+	rim.append(rim[0])
+	draw_polyline(rim,BRANCH,2*scale_factor)
+	label_at(p+Vector2(-12,-14)*scale_factor,"LIFT",10,BRANCH)
 
 func draw_active_roots() -> void:
 	if state.layer<2: return
 	var scale_factor := grid_scale()
+	# Draw all sliding blocks after the board, so later base cells cannot paint over a moving block.
+	if level.sliding_roots:
+		for key in state.pipes:
+			if key.z!=state.layer or not level.root_region.has_point(Vector2i(key.x,key.y)): continue
+			var centre := root_position(Vector2i(key.x,key.y),state.layer)
+			var size := scale_factor*0.84
+			var corners := PackedVector2Array([centre+Vector2(0,-18)*size,centre+Vector2(36,0)*size,centre+Vector2(0,18)*size,centre+Vector2(-36,0)*size,centre+Vector2(0,-18)*size])
+			draw_colored_polygon(corners,CLAY)
+			draw_polyline(corners,SAND,1*scale_factor)
 	for key in state.pipes:
 		if key.z!=state.layer: continue
-		var p := iso(Vector2(key.x,key.y),state.layer)
+		var p := root_position(Vector2i(key.x,key.y),state.layer)
 		var color := WATER if state.wet.has(key) else BRANCH
 		var pulse := seed_root_pulse(key)
 		for port in state.pipes[key].ports:
 			var d: Vector2i=DIRECTIONS[port]
-			var v := Vector2((d.x-d.y)*TILE.x,(d.x+d.y)*TILE.y)*0.92*scale_factor
+			var v := Vector2((d.x-d.y)*TILE.x,(d.x+d.y)*TILE.y)*(0.48 if level.sliding_roots else 0.92)*scale_factor
 			draw_root_surface(p,v,color,pulse)
 		if state.pipes[key].elbow:
 			var radius := (5+pulse*0.5)*scale_factor
@@ -751,7 +881,7 @@ func draw_active_roots() -> void:
 	# Draw local sockets and labels last so neighbouring root segments cannot cover them.
 	for key in state.pipes:
 		if key.z!=state.layer: continue
-		var p := iso(Vector2(key.x,key.y),state.layer)
+		var p := root_position(Vector2i(key.x,key.y),state.layer)
 		var color := WATER if state.wet.has(key) else BRANCH
 		var pulse := seed_root_pulse(key)
 		if key==level.water_source:
@@ -762,17 +892,20 @@ func draw_active_roots() -> void:
 			label_at(p+Vector2(12,-20)*scale_factor,"TO SEED",10,color)
 		var peer := vertical_peer(key)
 		if state.pipes.has(peer): draw_root_port(p,peer,color,scale_factor)
-	if state.worm_layer==state.layer: draw_worm(iso(Vector2(state.worm),state.layer))
+	if state.worm_layer==state.layer:
+		var at := Vector2(state.worm)
+		if level.sliding_roots and slide_age<1.0: at=Vector2(slide_to).lerp(Vector2(slide_from),smoothstep(0.0,1.0,slide_age))
+		draw_worm(iso(at,state.layer))
 
 func draw_root_port(p: Vector2, peer: Vector3i, color: Color, scale_factor: float) -> void:
 	# A short local socket indicates the neighbour; no root is drawn through other strata.
-	var socket := p-Vector2(0,12)*scale_factor
+	var down := peer.z>state.layer
+	var sign_y := 1.0 if down else -1.0
+	var socket := p+Vector2(0,12*sign_y)*scale_factor
 	draw_line(p,socket,SOIL,7*scale_factor)
 	draw_line(p,socket,color,3*scale_factor)
 	draw_circle(socket,5*scale_factor,FOREST_DEEP)
 	draw_arc(socket,5*scale_factor,0,TAU,12,color,scale_factor)
-	var down := peer.z>state.layer
-	var sign_y := 1.0 if down else -1.0
 	draw_polyline(PackedVector2Array([socket+Vector2(-2,-sign_y)*scale_factor,socket+Vector2(0,sign_y)*scale_factor,socket+Vector2(2,-sign_y)*scale_factor]),color,scale_factor)
 	label_at(socket+Vector2(10,2)*scale_factor,("DOWN " if down else "UP ")+str(peer.z+1),10,color)
 
@@ -785,21 +918,23 @@ func draw_hud() -> void:
 		var p := Vector2(24+i*layer_button_width(),48)
 		draw_rect(Rect2(p,Vector2(layer_button_width()-8,29)),FOREST if n==state.layer else SOIL_DARK)
 		label_at(p+Vector2(9,19),str(n+1)+"  "+NAMES[n],12,CREAM if n==state.layer else MUTED)
-	var facts: Dictionary=LevelGoals.facts(level,state,canopy_open(level.target))
+	var facts: Dictionary=LevelGoals.facts(level,state,ground_receives_light(level.target))
 	for i in range(level.plant_requirements.size()):
 		var requirement: String=level.plant_requirements[i]
 		var satisfied: bool=facts.get(requirement,false)
-		label_at(Vector2(25+i*100,104),("[+] " if satisfied else "[ ] ")+requirement.to_upper(),12,LEAF if satisfied else MUTED)
+		var caption := requirement.to_upper()
+		if requirement=="light": caption="DIRECT LIGHT" if level.sunlight_offset==Vector2i.ZERO else "SLANT LIGHT"
+		label_at(Vector2(25+i*100,104),("[+] " if satisfied else "[ ] ")+caption,12,LEAF if satisfied else MUTED)
 	label_at(Vector2(570,104),"BLOOM!" if state.bloomed else "Help the little plant bloom",13,BRANCH)
 	draw_rect(Rect2(0,725,960,95),FOREST_DEEP)
 	draw_line(Vector2(24,725),Vector2(936,725),FOREST)
 	label_at(Vector2(24,746),state.message,13,CREAM)
-	var context := "RIGHT CLICK / J K L: bite  |  %d bites LEFT  |  Walking costs no bites" % [level.eat_limit-state.eaten.size()]
+	var context := "RIGHT CLICK adjacent leaf: turn and bite  |  %d bites LEFT  |  Walking costs no bites" % [level.eat_limit-state.eaten.size()]
 	if state.layer==0 and state.pupated: context="PUPA: no bites or movement left. Shift to help the seed below, or Z to undo."
-	if state.layer==0 and state.canopy_stranded: context="Lost your footing! Z restores the last bite and its fallen branches."
+	if state.layer==0 and state.fallen_leaves.has(state.caterpillar): context="Your leaf fell. Press Z to undo."
 	if state.layer==1:
-		context="RIGHT CLICK adjacent bend: rotate ant turn  |  Ant belt runs automatically" if level.has_mechanic("ants") else "Push the dung onto the seedling. Walk around the ball to push from another side."
-	elif state.layer>=2: context="RIGHT CLICK adjacent root knot: rotate  |  F at ladder: change worm depth"
+		context="RIGHT CLICK adjacent bend: rotate cargo arrow  |  Ants follow the trail" if level.has_mechanic("ants") else "Push the dung onto the seedling. Walk around the ball to push from another side."
+	elif state.layer>=2: context="MOVE: swap with a soil block  |  RIGHT CLICK: rotate  |  On LIFT, select a layer" if level.sliding_roots else "RIGHT CLICK: rotate adjacent root  |  On the lift, select a layer to travel"
 	label_at(Vector2(24,768),context,12,BRANCH)
 	label_at(Vector2(24,791),"SHIFT: layer   1-5: select   CLICK / Q E A D: step   Z: undo   R: reset   V: overview",12,MUTED)
 	label_at(Vector2(24,810),"Moves: %d   |   PAGE UP / DOWN: levels   |   R restarts the current level" % state.moves,11,MUTED)
@@ -841,15 +976,21 @@ func draw_preview() -> void:
 	if state.layer==0:
 		draw_canopy_preview()
 		return
-	if inside(hover):
+	if state.layer==1 and ground_motion_active(): return
+	var sliding_floor := state.layer>=2 and level.sliding_roots
+	if inside(hover) and (not sliding_floor or level.root_region.has_point(hover)):
 		outline_cell(hover,LEAF)
 	if state.layer>=2 and state.layer!=state.worm_layer:
-		label_at(Vector2(260,580),"Worm is on layer %d. Use its ladder [F] to travel." % (state.worm_layer+1),14,MUTED)
+		label_at(Vector2(260,580),"Worm is on layer %d. Bring it to the lift first." % (state.worm_layer+1),14,MUTED)
 		return
 	if state.layer==0 and state.pupated: return
 	for i in range(4):
 		var c: Vector2i=actor_cell()+DIRECTIONS[i]
 		if not inside(c): continue
+		if sliding_floor and c==level.shaft:
+			if can_move(DIRECTIONS[i]): label_at(iso(Vector2(c),state.layer)+Vector2(-3,4),KEYS[i],10,LEAF)
+			continue
+		if sliding_floor and not level.root_region.has_point(c): continue
 		var color := LEAF if can_move(DIRECTIONS[i]) else SALMON
 		outline_cell(c,color)
 		label_at(iso(Vector2(c),state.layer)+Vector2(-3,12),KEYS[i],10,color)
@@ -869,6 +1010,12 @@ func ant_track() -> Array[Vector2i]:
 	if level.has_mechanic("ants"): cells.assign(level.ant_tiles.keys())
 	return cells
 
+func on_ant_trail(cell: Vector2i) -> bool:
+	return level.has_mechanic("ants") and level.ant_tiles.has(cell)
+
+func surface_blocks_beetle(cell: Vector2i) -> bool:
+	return cell==state.seed or on_ant_trail(cell)
+
 func ant_incoming(cell: Vector2i) -> Vector2i:
 	return level.ant_tiles[cell].incoming if level.ant_tiles.has(cell) else Vector2i.ZERO
 
@@ -879,24 +1026,35 @@ func ant_direction(cell: Vector2i) -> Vector2i:
 func eat_directions() -> Array[Vector2i]:
 	return [Vector2i(state.facing.y,-state.facing.x),state.facing,Vector2i(-state.facing.y,state.facing.x)]
 
+func canopy_bite_allowed(target: Vector2i) -> bool:
+	return canopy_present(state.caterpillar) and distance(state.caterpillar,target)==1 and canopy_present(target)
+
 func can_move(delta: Vector2i) -> bool:
-	if ending_time>=0 or state.layer not in level.active_layers: return false
+	if slide_age<1.0 or ending_time>=0 or state.layer not in level.active_layers: return false
 	if state.layer==0 and not level.has_mechanic("canopy"): return false
 	if state.layer==1 and not level.has_mechanic("push"): return false
+	if state.layer==1 and ground_motion_active(): return false
 	if state.layer>=2 and not level.has_mechanic("roots"): return false
 	if distance(delta,Vector2i.ZERO)!=1: return false
 	if state.layer>=2 and state.worm_layer!=state.layer: return false
 	var next := actor_cell()+delta
 	if not inside(next): return false
-	if state.layer==0: return not state.pupated and not state.canopy_stranded and canopy_step_allowed(state.caterpillar,next)
+	if state.layer>=2 and level.sliding_roots:
+		if state.worm==level.shaft:
+			return next==level.sliding_lift_entry() and not state.pipes.has(Vector3i(next.x,next.y,state.layer))
+		if next==level.shaft: return state.worm==level.sliding_lift_entry()
+		return level.root_region.has_point(next) and state.pipes.has(Vector3i(next.x,next.y,state.layer))
+	if state.layer==0: return not state.pupated and canopy_step_allowed(state.caterpillar,next)
 	if state.layer==1:
+		if surface_blocks_beetle(next): return false
 		if next in level.obstacles or reserved_by_cargo(next): return false
-		if (next==state.soil and state.cargo_motion.has("soil")) or (next==state.ball and state.cargo_motion.has("ball")): return false
+		if next==state.soil and (state.soil_pushed or state.cargo_motion.has("soil")): return false
 		if next==state.ball or next==state.soil:
 			var pushed := next+delta
 			if not inside(pushed) or pushed in level.obstacles or reserved_by_cargo(pushed): return false
 			if pushed==state.ball: return false
 			if pushed==state.soil: return false
+			if next==state.ball and on_ant_trail(pushed): return false
 			if next==state.soil and pushed==level.target and not state.soil_crumbled: return false
 	return true
 
@@ -905,6 +1063,7 @@ func save_step() -> void:
 
 func undo_move() -> void:
 	if history.is_empty(): return
+	slide_age=1.0
 	var old_layer: int=state.layer
 	ending_time=-1.0
 	level_complete=false
@@ -915,47 +1074,70 @@ func undo_move() -> void:
 	recompute()
 
 func move_actor(delta: Vector2i) -> void:
+	if state.layer==1 and ground_motion_active(): return
 	if not can_move(delta):
 		state.message="Blocked. Click a neighbouring tile; holes cannot be crossed." if state.layer==0 else "Blocked, or not an adjacent step."
+		if state.layer==1 and state.soil_pushed and state.beetle+delta==state.soil:
+			state.message="The soil tablet is already tipped. Z to undo."
 		return
 	save_step()
 	if state.layer==0:
 		state.caterpillar+=delta
 		state.facing=delta
+		state.bite_age=-1.0
 	elif state.layer==1:
 		var next := state.beetle+delta
 		if next==state.ball:
+			state.ball_push={"from":state.ball,"beetle_from":state.beetle,"elapsed":0.0,"shaping":not state.ball_rolled}
 			state.ball+=delta
-			load_cargo("ball")
-			if state.ball==level.target: deposit_dung()
 		elif next==state.soil:
 			state.soil+=delta
-			load_cargo("soil")
+			state.soil_pushed=true
+			load_soil_cargo()
+			if not state.soil_carried: state.message="The soil tablet tipped over. It can only be pushed once."
 			if state.soil==level.target and state.soil_crumbled: deposit_soil()
 		state.beetle=next
-	else: state.worm+=delta
+	else:
+		var destination := state.worm+delta
+		if level.sliding_roots and state.worm!=level.shaft and destination!=level.shaft:
+			var old := Vector3i(state.worm.x,state.worm.y,state.layer)
+			var next := old+Vector3i(delta.x,delta.y,0)
+			state.pipes[old]=state.pipes[next]
+			state.pipes.erase(next)
+			slide_from=state.worm+delta
+			slide_to=state.worm
+			slide_age=0.0
+			state.message="The root block slides into your old space. Right-click a neighbouring root to rotate."
+		elif level.sliding_roots and destination==level.shaft:
+			state.message="In the lift. Select another underground layer to travel."
+		state.worm=destination
 	finish_step()
 
 func eat_leaf(target: Vector2i) -> void:
-	if ending_time>=0 or not level.has_mechanic("canopy") or state.layer!=0 or state.pupated or state.canopy_stranded: return
-	if target-state.caterpillar not in eat_directions() or not canopy_biteable(target):
-		state.message="Bite a nearby leaf or thin stem. Thick branches support your path."
+	if ending_time>=0 or not level.has_mechanic("canopy") or state.layer!=0 or state.pupated: return
+	if not canopy_bite_allowed(target):
+		state.message="Right-click a neighbouring leaf to eat it."
 		return
-	var dropped := preview_canopy_drop(target)
+	var detached := leaves_losing_support(target)
 	save_step()
+	state.facing=target-state.caterpillar
+	state.bite_age=0.0
 	state.eaten.append(target)
-	for cell in dropped: state.fallen_canopy[cell]=0.0
-	var supported := canopy_supported()
-	if not supported.has(level.seed_anchor) and state.seed_release_age<0 and state.seed!=level.target: state.seed_release_age=0.0
-	state.canopy_stranded=not supported.has(state.caterpillar)
+	for cell in detached: state.fallen_leaves[cell]=0.0
 	state.pupated=state.eaten.size()>=level.eat_limit
-	state.message="Bite used: %d left. %d unsupported branch / leaf tiles will fall." % [level.eat_limit-state.eaten.size(),dropped.size()]
-	if state.canopy_stranded: state.message="Your branch lost its support. Z to undo the bite."
-	elif state.pupated: state.message="Bite limit reached: now a pupa. Shift to the ground, or Z to undo."
+	state.message="A leaf was eaten. %d bites left." % (level.eat_limit-state.eaten.size())
+	if (target==level.seed_anchor or level.seed_anchor in detached) and state.seed_fall<0 and not inside(state.seed):
+		state.seed_fall=0.0
+		state.message="The leaf gave way. The seed is falling."
+	if state.pupated:
+		state.message+=" Full now: the caterpillar becomes a pupa."
+	if state.caterpillar in detached:
+		state.message="The leaf under the caterpillar fell. Press Z to undo."
 	finish_step()
 
 func interact(target: Vector2i) -> void:
-	if ending_time>=0: return
+	if slide_age<1.0 or ending_time>=0: return
+	if state.layer==1 and ground_motion_active(): return
 	if state.layer==0:
 		eat_leaf(target)
 		return
@@ -966,7 +1148,7 @@ func interact(target: Vector2i) -> void:
 		finish_step()
 	elif state.layer>=2 and level.has_mechanic("roots") and state.worm_layer==state.layer:
 		var key := Vector3i(target.x,target.y,state.layer)
-		if state.pipes.has(key) and state.pipes[key].elbow and distance(state.worm,target)<=1:
+		if state.pipes.has(key) and state.pipes[key].elbow and distance(state.worm,target)==1 and (not level.sliding_roots or level.root_region.has_point(target)):
 			save_step()
 			var clockwise := [1,3,0,2]
 			var ports: Array=[]
@@ -975,99 +1157,115 @@ func interact(target: Vector2i) -> void:
 			state.message="Root junction rotated 90 degrees. Only touching roots are reachable."
 			finish_step()
 
-func travel_worm() -> void:
-	if ending_time>=0 or not level.has_mechanic("roots"): return
-	if state.layer<2 or state.worm_layer!=state.layer or state.worm!=level.shaft:
-		state.message="Move the worm onto the ladder, then press F."
-		return
-	if level.worm_layers.size()<2: return
-	save_step()
-	var index: int=level.worm_layers.find(state.worm_layer)
-	state.worm_layer=level.worm_layers[(index+1)%level.worm_layers.size()]
-	change_view(state.worm_layer,overview)
-	state.message="Worm travelled through the fixed shaft. Shift changes view only."
-	finish_step()
+func select_layer(next: int) -> void:
+	if next not in level.active_layers: return
+	var rides_lift := level.has_mechanic("roots") \
+		and state.worm==level.shaft and state.worm_layer in level.worm_layers \
+		and next in level.worm_layers and next!=state.worm_layer
+	if rides_lift:
+		save_step()
+		slide_age=1.0
+		state.worm_layer=next
+		state.message="The lift carried the worm to layer %d." % (next+1)
+	change_view(next,overview)
+	if rides_lift: finish_step()
 
-func cargo_position(kind: String) -> Vector2i:
-	return state.soil if kind=="soil" else state.ball
+func load_soil_cargo() -> void:
+	state.cargo_motion.erase("soil")
+	state.soil_carried=on_ant_trail(state.soil) and state.soil!=level.target
+	state.soil_direction=ant_incoming(state.soil)
+	if state.soil_carried:
+		state.soil_crumbled=true
+		state.message="The ants break the soil into grains and carry them to the bean."
 
-func load_cargo(kind: String) -> void:
-	state.cargo_motion.erase(kind)
-	var c := cargo_position(kind)
-	var on_belt := c in ant_track() and c!=level.target
-	var direction := ant_incoming(c)
-	if kind=="soil":
-		state.soil_carried=on_belt
-		state.soil_direction=direction
-		if on_belt:
-			state.soil_crumbled=true
-			state.message="The ants break the soil into grains and carry them to the bean."
-	else:
-		state.ball_carried=on_belt
-		state.ball_direction=direction
+func reserved_by_cargo(cell: Vector2i) -> bool:
+	return state.cargo_motion.has("soil") and state.cargo_motion.soil.target==cell
 
-func reserved_by_cargo(cell: Vector2i, except_kind: String="") -> bool:
-	for kind in state.cargo_motion:
-		if kind!=except_kind and state.cargo_motion[kind].target==cell: return true
-	return false
-
-func cargo_next(kind: String) -> Vector2i:
-	var at := cargo_position(kind)
-	var direction := state.soil_direction if kind=="soil" else state.ball_direction
-	var other := state.ball if kind=="soil" else state.soil
-	var next := at+direction
-	if state.ant_turns.has(at) and (next in level.obstacles or next==other):
-		direction=ant_direction(at)
-		next=at+direction
-	if kind=="soil": state.soil_direction=direction
-	else: state.ball_direction=direction
-	if not inside(next) or next in level.obstacles or next==state.beetle or next==other or reserved_by_cargo(next,kind):
+func soil_cargo_destination() -> Vector2i:
+	var at := state.soil
+	var next := at+state.soil_direction
+	if state.ant_turns.has(at) and (next in level.obstacles or next==state.ball):
+		state.soil_direction=ant_direction(at)
+		next=at+state.soil_direction
+	if not inside(next) or next in level.obstacles or next==state.beetle or next==state.ball:
 		return at
 	return next
 
 func tick_conveyors(delta: float) -> void:
-	if not level.has_mechanic("ants"): return
-	for kind in ["soil","ball"]:
-		if not (state.soil_carried if kind=="soil" else state.ball_carried): continue
-		var remaining := delta
-		# Frame-rate independent movement, including multiple tiles after a slow frame.
-		while remaining>0:
-			if not state.cargo_motion.has(kind):
-				var target := cargo_next(kind)
-				if target==cargo_position(kind): break
-				state.cargo_motion[kind]={"target":target,"elapsed":0.0}
-			var motion: Dictionary=state.cargo_motion[kind]
-			var elapsed: float=minf(remaining,BELT_SECONDS-float(motion.elapsed))
-			motion.elapsed+=elapsed
-			remaining-=elapsed
-			if motion.elapsed<BELT_SECONDS-0.00001: break
-			var target: Vector2i=motion.target
-			state.cargo_motion.erase(kind)
-			if kind=="soil": state.soil=target
-			else: state.ball=target
-			if target==level.target:
-				if kind=="soil":
-					deposit_soil()
-				else:
-					deposit_dung()
-				break
-			if target not in ant_track():
-				if kind=="soil": state.soil_carried=false
-				else: state.ball_carried=false
-				state.message="Cargo slid off the trail and landed. Push it back or undo."
-				break
+	if not level.has_mechanic("ants") or not state.soil_carried: return
+	var remaining := delta
+	# A slow frame may advance soil through more than one tile.
+	while remaining>0:
+		if not state.cargo_motion.has("soil"):
+			var target := soil_cargo_destination()
+			if target==state.soil: break
+			state.cargo_motion.soil={"target":target,"elapsed":0.0}
+		var motion: Dictionary=state.cargo_motion.soil
+		var elapsed: float=minf(remaining,BELT_SECONDS-float(motion.elapsed))
+		motion.elapsed+=elapsed
+		remaining-=elapsed
+		if motion.elapsed<BELT_SECONDS-0.00001: break
+		state.soil=motion.target
+		state.cargo_motion.erase("soil")
+		if state.soil==level.target:
+			deposit_soil()
+			break
+		if not on_ant_trail(state.soil):
+			state.soil_carried=false
+			state.message="Soil slid off the trail. Z to undo."
+			break
 	recompute()
 
 func draw_cargo() -> void:
-	for kind in ["soil","ball"]:
-		var at := cargo_position(kind)
-		if not inside(at): continue
-		var p := iso(Vector2(at),1)
-		if state.cargo_motion.has(kind):
-			var motion: Dictionary=state.cargo_motion[kind]
-			p=p.lerp(iso(Vector2(motion.target),1),clampf(float(motion.elapsed)/BELT_SECONDS,0,1))
-		if kind=="ball": dung(p)
-		else: draw_soil(p)
+	if inside(state.soil):
+		var soil_position := iso(Vector2(state.soil),1)
+		if state.cargo_motion.has("soil"):
+			var motion: Dictionary=state.cargo_motion.soil
+			soil_position=soil_position.lerp(iso(Vector2(motion.target),1),clampf(float(motion.elapsed)/BELT_SECONDS,0,1))
+		draw_soil(soil_position)
+	if inside(state.ball):
+		var p := iso(Vector2(state.ball),1)
+		var roundness := 1.0 if state.ball_rolled else 0.0
+		var angle := state.ball_spin
+		if not state.ball_push.is_empty():
+			var progress := ball_push_progress()
+			p=iso(Vector2(state.ball_push.from),1).lerp(p,progress)
+			angle+=push_spin()*progress
+			if state.ball_push.shaping:
+				roundness=smoothstep(0.0,DUNG_SHAPE_SECONDS,float(state.ball_push.elapsed))
+		draw_dung(p,roundness,angle)
+	if state.dung_delivery_age>=0: draw_dung_delivery()
+
+func ball_push_progress() -> float:
+	var shaping := DUNG_SHAPE_SECONDS if state.ball_push.shaping else 0.0
+	return smoothstep(shaping,shaping+DUNG_PUSH_SECONDS,float(state.ball_push.elapsed))
+
+func ground_motion_active() -> bool:
+	return not state.ball_push.is_empty() or state.dung_delivery_age>=0
+
+func push_spin() -> float:
+	var direction: Vector2i=state.ball-state.ball_push.from
+	return signf(direction.x-direction.y)*3.4
+
+func beetle_push_position(p: Vector2) -> Vector2:
+	if state.ball_push.is_empty(): return p
+	var start := iso(Vector2(state.ball_push.beetle_from),1)
+	var progress := ball_push_progress()
+	var press := smoothstep(0.0,0.08,float(state.ball_push.elapsed))
+	var release := smoothstep(0.72,1.0,progress)
+	var lean := press*(1.0-release)*15.0*grid_scale()
+	return start.lerp(p,progress)+(p-start).normalized()*lean
+
+func advance_ball_push(delta: float) -> void:
+	if state.ball_push.is_empty(): return
+	state.ball_push.elapsed+=delta
+	var duration := DUNG_PUSH_SECONDS+(DUNG_SHAPE_SECONDS if state.ball_push.shaping else 0.0)
+	if state.ball_push.elapsed<duration: return
+	state.ball_spin+=push_spin()
+	state.ball_rolled=true
+	state.ball_push.clear()
+	if state.ball==level.target:
+		start_dung_delivery()
 
 func deposit_soil() -> void:
 	state.soil_carried=false
@@ -1077,11 +1275,15 @@ func deposit_soil() -> void:
 	state.soil_scatter_age=0.0
 	state.message="Soil scattered over the bean. Its first root begins to grow." if state.seed==level.target else "Soil is ready in the pit. Release the bean from the canopy."
 
+func start_dung_delivery() -> void:
+	state.ball=GameState.ABSENT
+	state.dung_delivery_age=0.0
+	state.message="The dung rolls onto the plant and breaks apart."
+
 func deposit_dung() -> void:
 	state.fertilized=true
-	state.ball=Vector2i(-9,-9)
-	state.ball_carried=false
-	state.cargo_motion.erase("ball")
+	state.ball=GameState.ABSENT
+	state.dung_delivery_age=-1.0
 	state.message="Dung delivered. The soil in the pit is now fertile."
 
 func finish_step() -> void:
@@ -1118,7 +1320,7 @@ func recompute() -> void:
 	state.wet=connected_roots(level.water_source) if level.has_mechanic("roots") else {}
 	state.seed_connected=connected_roots(level.root_outlet) if level.has_mechanic("roots") and rooted else {}
 	state.watered=rooted and state.wet.has(level.root_outlet)
-	LevelGoals.evaluate(level,state,canopy_open(level.target))
+	LevelGoals.evaluate(level,state,ground_receives_light(level.target))
 	if state.bloomed: state.message="A little flower, grown from the nutrients you delivered."
 
 func reset_garden() -> void:
@@ -1136,7 +1338,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		queue_redraw()
 	if event is InputEventMouseButton and event.pressed:
 		if Rect2(24,48,920,29).has_point(event.position) and event.button_index==MOUSE_BUTTON_LEFT:
-			change_view(level.active_layers[clampi(int((event.position.x-24)/layer_button_width()),0,level.active_layers.size()-1)],overview)
+			select_layer(level.active_layers[clampi(int((event.position.x-24)/layer_button_width()),0,level.active_layers.size()-1)])
 		elif view_progress>=1 and not overview and event.position.y>115 and event.position.y<725:
 			var cell := cell_at(event.position,state.layer)
 			if inside(cell):
@@ -1145,12 +1347,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		queue_redraw()
 	if not event is InputEventKey or not event.pressed or event.echo: return
 	match event.keycode:
-		KEY_SHIFT,KEY_TAB: change_view(next_layer(),overview)
-		KEY_1: change_view(0,overview)
-		KEY_2: change_view(1,overview)
-		KEY_3: change_view(2,overview)
-		KEY_4: change_view(3,overview)
-		KEY_5: change_view(4,overview)
+		KEY_SHIFT,KEY_TAB: select_layer(next_layer())
+		KEY_1: select_layer(0)
+		KEY_2: select_layer(1)
+		KEY_3: select_layer(2)
+		KEY_4: select_layer(3)
+		KEY_5: select_layer(4)
 		KEY_Q: move_actor(DIRECTIONS[0])
 		KEY_E: move_actor(DIRECTIONS[1])
 		KEY_A: move_actor(DIRECTIONS[2])
@@ -1161,7 +1363,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			if state.layer==0: eat_leaf(state.caterpillar+eat_directions()[1])
 		KEY_L:
 			if state.layer==0: eat_leaf(state.caterpillar+eat_directions()[2])
-		KEY_F: travel_worm()
 		KEY_Z: undo_move()
 		KEY_R: reset_garden()
 		KEY_V: change_view(state.layer,not overview)
@@ -1172,15 +1373,49 @@ func rock(p: Vector2) -> void:
 	poly([p+Vector2(-13,1),p+Vector2(-9,-10),p+Vector2(3,-14),p+Vector2(13,-4),p+Vector2(10,4)],SLATE.lerp(SOIL_DARK,0.32))
 	poly([p+Vector2(-9,-10),p+Vector2(3,-14),p+Vector2(13,-4),p],SLATE)
 
-func dung(p: Vector2) -> void:
-	draw_rect(Rect2(p+Vector2(-11,-4),Vector2(23,10)),SOIL_DARK)
-	poly([p+Vector2(-11,-5),p+Vector2(-7,-16),p+Vector2(4,-19),p+Vector2(12,-11),p+Vector2(13,0),p+Vector2(5,6),p+Vector2(-6,4)],SOIL_DARK)
-	draw_rect(Rect2(p+Vector2(-6,-14),Vector2(10,4)),SOIL)
-	draw_rect(Rect2(p+Vector2(-2,-11),Vector2(2,1)),GRASS)
-	draw_rect(Rect2(p+Vector2(5,-3),Vector2(2,1)),GRASS)
-	draw_rect(Rect2(p+Vector2(4,-5),Vector2(5,6)),SOIL_DARK)
+func draw_dung(p: Vector2, roundness: float, angle: float, size: float=1.0) -> void:
+	var scale_factor := grid_scale()*size
+	var heap := PackedVector2Array([Vector2(-1,-32),Vector2(4,-28),Vector2(2,-24),Vector2(8,-22),Vector2(9,-17),Vector2(13,-14),Vector2(15,-8),Vector2(13,-2),Vector2(6,2),Vector2(-8,2),Vector2(-15,-2),Vector2(-15,-8),Vector2(-10,-13),Vector2(-9,-19),Vector2(-4,-23),Vector2(-5,-27)])
+	var ball := PackedVector2Array([Vector2(0,-25),Vector2(6,-24),Vector2(9,-22),Vector2(12,-19),Vector2(14,-15),Vector2(14,-10),Vector2(13,-6),Vector2(10,-2),Vector2(5,1),Vector2(-5,1),Vector2(-10,-2),Vector2(-13,-6),Vector2(-14,-10),Vector2(-14,-15),Vector2(-11,-20),Vector2(-7,-23)])
+	var silhouette := PackedVector2Array()
+	for i in range(heap.size()): silhouette.append(p+heap[i].lerp(ball[i],roundness)*scale_factor)
+	draw_colored_polygon(silhouette,SOIL_DARK)
+	if roundness<1.0:
+		var stripe := Color(CLAY,0.85*(1.0-roundness))
+		for i in range(3):
+			var width := 5.0+3*i
+			var y := -22.0+7*i
+			var left := p+Vector2(-width,y)*scale_factor
+			var right := p+Vector2(width,y-2)*scale_factor
+			draw_line(left,p+Vector2(0,y+1)*scale_factor,stripe,2*scale_factor)
+			draw_line(p+Vector2(0,y+1)*scale_factor,right,stripe,2*scale_factor)
+	if roundness>0.0:
+		var centre := p-Vector2(0,12)*scale_factor
+		for i in range(4):
+			var fleck := centre+Vector2(3+i*2,0).rotated(angle+1.7*i)*scale_factor
+			var color := CLAY if i==0 else SOIL.lerp(CLAY,0.5)
+			draw_rect(Rect2(fleck.round(),Vector2(4,2)*scale_factor),Color(color,roundness))
 
-func bug(p: Vector2) -> void:
+func draw_dung_delivery() -> void:
+	var p := iso(Vector2(level.target),1)
+	var scale_factor := grid_scale()
+	var progress := clampf(state.dung_delivery_age/DUNG_DELIVERY_SECONDS,0.0,1.0)
+	var rise := smoothstep(0.0,0.4,progress)
+	var scatter := smoothstep(0.5,1.0,progress)
+	var height := 8.0+3.0*state.root_growth if state.seed==level.target else 5.0
+	var top := p-Vector2(0,height)*scale_factor
+	if scatter<0.92:
+		var lift := p.lerp(top,rise)-Vector2(0,sin(rise*PI)*9)*scale_factor
+		draw_dung(lift,1.0,state.ball_spin+rise,1.0-scatter)
+	if scatter>0.0:
+		for i in range(13):
+			var offset := Vector2.from_angle(i*2.4)*Vector2(24,12)*scale_factor
+			var particle := (top-Vector2(0,8)*scale_factor).lerp(p+offset,scatter)
+			particle.y-=sin(scatter*PI)*(4+i%3)*scale_factor
+			var color := CLAY if i%3==0 else SOIL
+			draw_rect(Rect2(particle.round(),Vector2(3,2)*scale_factor),Color(color,1.0-scatter*0.85))
+
+func bug(p: Vector2, push_axis: Vector2=Vector2.ZERO) -> void:
 	for side in [-1,1]:
 		for i in range(3):
 			draw_line(p+Vector2(side*4,-5+i*4),p+Vector2(side*10,-8+i*5),FOREST_DEEP,2)
@@ -1188,6 +1423,11 @@ func bug(p: Vector2) -> void:
 	draw_rect(Rect2(p+Vector2(-3,-10),Vector2(3,11)),GRASS)
 	draw_rect(Rect2(p+Vector2(-4,-15),Vector2(8,5)),FOREST_DEEP)
 	draw_rect(Rect2(p+Vector2(2,-15),Vector2(2,2)),GRASS)
+	if push_axis!=Vector2.ZERO:
+		var shoulder := p+Vector2(0,-8)
+		var across := push_axis.orthogonal()*3
+		for side in [-1,1]:
+			draw_line(shoulder+across*side,shoulder+push_axis*12+across*side,FOREST_DEEP,2)
 
 func draw_worm(p: Vector2) -> void:
 	for i in range(5):

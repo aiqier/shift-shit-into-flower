@@ -9,8 +9,7 @@ static func facts(definition, state, has_light: bool) -> Dictionary:
 		"dung": state.fertilized,
 		"water": state.watered,
 		"bloom": state.bloomed,
-		"pupa": state.pupated,
-		"safe_canopy": not state.canopy_stranded,
+		"pupa": state.pupated and not state.fallen_leaves.has(state.caterpillar),
 	}
 
 static func evaluate(definition, state, has_light: bool) -> void:

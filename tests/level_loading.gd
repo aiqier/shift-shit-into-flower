@@ -21,6 +21,7 @@ func solve_basic() -> void:
 	for direction in [Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i.UP]:
 		check(w.can_move(direction),"Basic level has a legal six-step solution")
 		w.move_actor(direction)
+		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
 
 func _initialize() -> void:
 	w=load("res://scenes/world.tscn").instantiate()
@@ -52,13 +53,13 @@ func check_basic_level() -> void:
 	press(KEY_5)
 	check(w.state.layer==1,"Shift and number keys cannot select disabled layers")
 	w.eat_leaf(Vector2i(2,0))
-	w.travel_worm()
+	press(KEY_F)
 	check(w.state.eaten.is_empty() and w.state.moves==0,"Absent creatures cannot act")
 	solve_basic()
+	check(not w.state.goal_reached and w.state.dung_delivery_age==0,"The goal waits for the dung delivery")
+	w._process(w.DUNG_DELIVERY_SECONDS)
 	check(w.state.fertilized and w.state.bloomed and w.state.goal_reached,"Dung alone completes the basic objective")
 	check(not w.state.watered and not w.state.soil_delivered and not w.state.pupated,"Completion does not fake unrelated mechanics")
-	check(w.ending_time<0 and not w.level_complete,"Goal evaluation is independent of presentation")
-	w._process(0)
 	check(w.ending_time==0 and w.state.layer==1,"Basic completion starts its own bloom presentation")
 	w._process(w.END_BLOOM_DONE+0.65)
 	check(w.level_complete and w.flower_progress()==1 and w.state.layer==1,"Basic completion finishes without a canopy sequence")
@@ -76,9 +77,9 @@ func check_load_isolation() -> void:
 	w.move_actor(Vector2i.UP)
 	w._process(w.BELT_SECONDS*0.5)
 	w.state.layer=0
-	for cell in [Vector2i(3,1),Vector2i(2,0),Vector2i(2,2)]: w.eat_leaf(cell)
-	w._process(w.CANOPY_SHAKE_SECONDS*0.5)
-	check(not w.state.cargo_motion.is_empty() and not w.state.fallen_canopy.is_empty() and not w.history.is_empty(),"Isolation fixture includes transport, falling branches and undo history")
+	w.eat_leaf(w.level.seed_anchor)
+	w._process(w.SEED_FALL_SECONDS*0.25)
+	check(not w.state.cargo_motion.is_empty() and w.state.seed_fall>0 and w.state.seed_fall<1 and not w.history.is_empty(),"Isolation fixture includes transport, a falling seed and undo history")
 	w.load_level(BASIC)
 	var basic_initial: Dictionary=w.state.capture()
 	w._process(10.0)
@@ -87,12 +88,12 @@ func check_load_isolation() -> void:
 	w.undo_move()
 	check(w.state.capture()==basic_initial,"Undo cannot reach a previous level")
 	solve_basic()
-	w._process(0)
+	w._process(w.DUNG_DELIVERY_SECONDS)
 	w._process(w.END_BLOOM_START+0.3)
 	check(w.ending_time>0,"Switch away during an active ending")
 	w.load_level(DEMO)
-	check(w.state.layer==1 and w.state.moves==0 and w.state.seed_release_age<0,"Returning to the demo restores its start")
-	check(w.state.cargo_motion.is_empty() and w.state.fallen_canopy.is_empty() and w.state.eaten.is_empty(),"Returning to the demo has no in-flight work")
+	check(w.state.layer==1 and w.state.moves==0 and w.state.seed_fall<0,"Returning to the demo restores its start")
+	check(w.state.cargo_motion.is_empty() and w.state.eaten.is_empty(),"Returning to the demo has no in-flight work")
 	check(w.ending_time<0 and not w.level_complete and w.history.is_empty() and w.view_progress==1,"Load clears camera transition, ending and history")
 	check(w.view_zoom==1 and w.view_offset==Vector2.ZERO and w.view_snapshot==null,"Load clears cinematic camera state")
 	# Rotating mutable pipes must never edit the source Resource or its nested arrays.
@@ -117,6 +118,8 @@ func check_relocated_target() -> void:
 	relocated.initial_state["seed"]=relocated.target
 	check(w.load_level(relocated),"Load a target at a different coordinate")
 	w.move_actor(Vector2i.RIGHT)
+	w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+	w._process(w.DUNG_DELIVERY_SECONDS)
 	check(w.state.goal_reached and w.state.fertilized,"Delivery follows the configured target")
 	check(BASIC.target==Vector2i(4,2) and BASIC.initial_state.ball==Vector2i(2,4),"Editing another level does not mutate the shipped resource")
 
@@ -127,7 +130,7 @@ func ant_fixture() -> Resource:
 	definition.target=Vector2i(7,7)
 	definition.initial_state["seed"]=definition.target
 	definition.initial_state["beetle"]=Vector2i.ZERO
-	definition.initial_state["ball"]=Vector2i(5,5)
+	definition.initial_state["soil"]=Vector2i(5,5)
 	definition.obstacles.assign([Vector2i(5,3),Vector2i(7,4)])
 	definition.ant_tiles={
 		Vector2i(5,5):{"incoming":Vector2i.UP,"outgoing":Vector2i.UP,"turnable":false},
@@ -154,19 +157,19 @@ func check_ant_layouts() -> void:
 	check(w.ant_direction(second)==Vector2i.LEFT and w.ant_direction(first)==Vector2i.RIGHT,"The second corner rotates independently")
 	w.undo_move()
 	w.state.beetle=Vector2i.ZERO
-	w.load_cargo("ball")
-	check(w.state.ball_direction==Vector2i.UP,"Loading cargo uses the tile's actual incoming direction")
+	w.load_soil_cargo()
+	check(w.state.soil_direction==Vector2i.UP,"Loading cargo uses the tile's actual incoming direction")
 	w.tick_conveyors(w.BELT_SECONDS)
-	check(w.state.ball==first,"Cargo reaches the first relocated corner")
+	check(w.state.soil==first,"Cargo reaches the first relocated corner")
 	w.tick_conveyors(w.BELT_SECONDS)
-	check(w.state.ball==second,"A baffle turns cargo using the first corner's direction")
+	check(w.state.soil==second,"A baffle turns cargo using the first corner's direction")
 	w.tick_conveyors(w.BELT_SECONDS)
-	check(w.state.ball==Vector2i(6,5) and not w.state.ball_carried,"The second baffle turns cargo and it lands off the route")
+	check(w.state.soil==Vector2i(6,5) and not w.state.soil_carried,"The second baffle turns cargo and it lands off the route")
 	definition.obstacles.erase(Vector2i(5,3))
 	w.load_level(definition)
-	w.load_cargo("ball")
+	w.load_soil_cargo()
 	w.tick_conveyors(w.BELT_SECONDS*2)
-	check(w.state.ball==Vector2i(5,3) and not w.state.ball_carried,"Without a baffle, cargo continues straight through a corner")
+	check(w.state.soil==Vector2i(5,3) and not w.state.soil_carried,"Without a baffle, cargo continues straight through a corner")
 
 func check_ant_lane_geometry() -> void:
 	w.load_level(ant_fixture())
@@ -196,12 +199,16 @@ func check_root_layout() -> void:
 	definition.water_source+=shift
 	definition.root_outlet+=shift
 	definition.target+=Vector2i(1,1)
+	definition.shaft+=Vector2i(1,1)
+	definition.root_region.position+=Vector2i(1,1)
+	definition.initial_state["worm"]+=Vector2i(1,1)
 	definition.initial_state["seed"]=definition.target
 	definition.initial_state["soil_delivered"]=true
 	definition.initial_state["root_growth"]=1.0
 	definition.initial_state["ball"]=Vector2i(7,6)
 	for depth in [2,3,4]:
 		definition.initial_pipes[Vector3i(4,4,depth)].ports=[1,3] if depth<4 else [0,1]
+	definition.initial_pipes[Vector3i(3,4,4)].ports=[0,3]
 	check(w.load_level(definition),"Load roots, cross-layer links and water source at new coordinates")
 	check(w.state.watered and w.state.wet.has(definition.root_outlet),"Configured root connections carry water to the relocated outlet")
 	check(w.state.seed_connected.has(definition.water_source),"The seed-side network reaches the configured source")

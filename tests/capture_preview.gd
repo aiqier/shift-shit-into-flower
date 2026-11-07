@@ -1,6 +1,7 @@
 extends SceneTree
 func _initialize() -> void:
 	var world=load("res://scenes/world.tscn").instantiate()
+	world.level=load("res://levels/demo.tres")
 	root.add_child(world)
 	await process_frame
 	for n in [1,0,2,4]:
