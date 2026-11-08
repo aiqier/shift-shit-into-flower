@@ -12,7 +12,7 @@ mechanics = PackedStringArray("push")
 target = Vector2i(4, 2)
 obstacles = Array[Vector2i]([Vector2i(3, 3), Vector2i(5, 3)])
 initial_state = {
-"beetle": Vector2i(1, 4), "ball": Vector2i(2, 4), "soil": Vector2i(-9, -9),
+"beetle": Vector2i(1, 4), "ball": Vector2i(2, 4),
 "seed": Vector2i(4, 2), "root_growth": 1.0,
 "worm": Vector2i(-9, -9), "caterpillar": Vector2i(-9, -9)
 }

@@ -4,7 +4,6 @@ extends RefCounted
 static func facts(definition, state, has_light: bool) -> Dictionary:
 	return {
 		"seed": state.seed == definition.target,
-		"soil": state.soil_delivered,
 		"light": has_light,
 		"dung": state.fertilized,
 		"water": state.watered,

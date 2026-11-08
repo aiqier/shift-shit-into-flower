@@ -4,8 +4,8 @@ extends Resource
 const BOARD_SIZE := 8
 const ABSENT := Vector2i(-9,-9)
 const DIRECTIONS := [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,1),Vector2i(1,0)]
-const MECHANICS := ["push","ants","canopy","roots"]
-const PLANT_CONDITIONS := ["seed","soil","light","dung","water"]
+const MECHANICS := ["push","canopy","roots"]
+const PLANT_CONDITIONS := ["seed","light","dung","water"]
 const GOAL_CONDITIONS := ["bloom","pupa"]
 
 @export var id: String = ""
@@ -17,10 +17,13 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var shaft: Vector2i = ABSENT
 @export var worm_layers: Array[int] = []
 @export var obstacles: Array[Vector2i] = []
+## The possible ant route, ordered from the map edge toward the food.
+@export var ant_route: Array[Vector2i] = []
 @export var eat_limit: int = 0
 @export var seed_anchor: Vector2i = ABSENT
 @export var canopy_nodes: Dictionary = {}
 @export var canopy_edges: Array = []
+@export var canopy_rocks: Array[Vector2i] = []
 ## A fixed branch tip outside the playable leaf network for each anchored leaf.
 @export var canopy_mounts: Dictionary = {}
 ## Ground-cell offset from a canopy opening. Zero points straight down.
@@ -31,8 +34,6 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var root_links: Dictionary = {}
 @export var water_source: Vector3i = Vector3i(-1,-1,-1)
 @export var root_outlet: Vector3i = Vector3i(-1,-1,-1)
-# Both vectors describe movement direction, including on a turning tile.
-@export var ant_tiles: Dictionary = {}
 @export var initial_state: Dictionary = {}
 @export var plant_requirements: PackedStringArray = PackedStringArray(["dung"])
 @export var goal_requirements: PackedStringArray = PackedStringArray(["bloom"])
@@ -61,28 +62,45 @@ func validate() -> PackedStringArray:
 		if not _inside(cell): errors.append("Obstacle is outside the board: %s" % cell)
 	for mechanic in mechanics:
 		if mechanic not in MECHANICS: errors.append("Unknown mechanic: "+mechanic)
-	if (has_mechanic("push") or has_mechanic("ants")) and 1 not in active_layers:
+	if has_mechanic("push") and 1 not in active_layers:
 		errors.append("Ground mechanics require the surface layer.")
-	for key in ["beetle","ball","soil","seed","worm","caterpillar"]:
+	for key in ["beetle","ball","food","seed","worm","caterpillar"]:
 		var cell: Variant = initial_state.get(key,ABSENT)
 		if cell!=ABSENT and not _inside(cell): errors.append("Invalid initial position: "+key)
-		if key in ["beetle","ball","soil"] and cell in obstacles:
+		if key in ["beetle","ball","food"] and cell in obstacles:
 			errors.append("Initial object overlaps an obstacle: "+key)
 	if has_mechanic("push") and not _inside(initial_state.get("beetle",ABSENT)):
 		errors.append("Push levels require a beetle on the board.")
+	if not ant_route.is_empty():
+		if not has_mechanic("push") or ant_route.size()<2:
+			errors.append("An ant route requires ground movement and at least two cells.")
+		else:
+			var step := ant_route[1]-ant_route[0]
+			if _inside(ant_route[0]-step): errors.append("The ant route must enter from outside the board.")
+			var seen: Dictionary={}
+			for i in range(ant_route.size()):
+				var cell := ant_route[i]
+				if not _inside(cell) or cell in obstacles or seen.has(cell) or (i>0 and cell-ant_route[i-1] not in DIRECTIONS):
+					errors.append("The ant route must use distinct, open neighbouring cells: %s" % cell)
+				seen[cell]=true
+			if initial_state.get("food",ABSENT) not in [ABSENT,ant_route.back()]:
+				errors.append("The food ball must start at the end of the ant route.")
 	if has_mechanic("canopy"):
 		if 0 not in active_layers: errors.append("Canopy mechanics require the canopy layer.")
 		if eat_limit<1: errors.append("Canopy bite limit must be positive.")
 		if canopy_mounts.is_empty(): errors.append("Canopy needs a fixed branch support.")
-		if not canopy_nodes.has(initial_state.get("caterpillar",ABSENT)):
-			errors.append("Caterpillar must start on a canopy node.")
+		if canopy_nodes.get(initial_state.get("caterpillar",ABSENT))!="leaf":
+			errors.append("Caterpillar must start on a canopy leaf.")
 		if initial_state.get("facing",Vector2i.ZERO) not in DIRECTIONS:
 			errors.append("Caterpillar facing must be a cardinal direction.")
-		if initial_state.get("seed",ABSENT)==ABSENT and not canopy_nodes.has(seed_anchor):
-			errors.append("A seed above ground requires a supporting leaf.")
+		if "seed" in plant_requirements and initial_state.get("seed",ABSENT)==ABSENT and not canopy_nodes.has(seed_anchor):
+			errors.append("A seed above ground requires a canopy support.")
 	for cell in canopy_nodes:
-		if not _inside(cell) or canopy_nodes[cell]!="leaf":
-			errors.append("Canopy cells must contain leaves: %s" % cell)
+		if not _inside(cell) or canopy_nodes[cell] not in ["leaf","branch"]:
+			errors.append("Canopy cells must contain leaves or branches: %s" % cell)
+	for cell in canopy_rocks:
+		if not canopy_nodes.has(cell) or cell in [target,seed_anchor] or cell in obstacles or 1 not in active_layers:
+			errors.append("Canopy rock requires a support and a free ground destination: %s" % cell)
 	for cell in canopy_mounts:
 		if not canopy_nodes.has(cell) or not canopy_mounts[cell] is Vector2:
 			errors.append("Each fixed branch must attach to an existing leaf.")
@@ -94,7 +112,9 @@ func validate() -> PackedStringArray:
 		elif (edge[1]-edge[0]) not in DIRECTIONS:
 			errors.append("Canopy edges must join neighbouring cells.")
 	if has_mechanic("roots"):
-		if worm_layers.is_empty() or not _inside(shaft): errors.append("Roots require worm layers and a shaft.")
+		if worm_layers.is_empty(): errors.append("Roots require an underground layer.")
+		if (worm_layers.size()>1 or shaft!=ABSENT) and not _inside(shaft):
+			errors.append("A lift connecting underground layers needs a board cell.")
 		if initial_state.get("worm_layer",-1) not in worm_layers or not _inside(initial_state.get("worm",ABSENT)):
 			errors.append("Worm must start on a configured underground layer.")
 		if not initial_pipes.has(water_source) or not initial_pipes.has(root_outlet):
@@ -114,6 +134,12 @@ func validate() -> PackedStringArray:
 			continue
 		for port in pipe.ports:
 			if not port is int or port<0 or port>3: errors.append("Root port must be a direction index from 0 to 3.")
+		if pipe.get("surface_rock",false):
+			var cell := Vector2i(key.x,key.y)
+			if not sliding_roots or key.z!=2 or 1 not in active_layers or not root_region.has_point(cell):
+				errors.append("A surface rock needs a sliding block directly below the surface.")
+			if cell in obstacles or cell in ant_route or cell in [target,seed_anchor,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("food"),initial_state.get("seed")]:
+				errors.append("A linked surface rock overlaps another surface feature: %s" % cell)
 	for key in root_links:
 		var peer: Variant = root_links[key]
 		if not initial_pipes.has(key) or not initial_pipes.has(peer):
@@ -122,22 +148,14 @@ func validate() -> PackedStringArray:
 			errors.append("Vertical root links must be paired in both directions.")
 		elif _root_cell(key) and _root_cell(peer) and (key.x!=peer.x or key.y!=peer.y or absi(key.z-peer.z)!=1):
 			errors.append("Vertical root links must connect the same cell on adjacent layers.")
-	if has_mechanic("ants") and ant_tiles.is_empty(): errors.append("Ant mechanics require a trail.")
-	for cell in ant_tiles:
-		if not _inside(cell) or cell in obstacles: errors.append("Ant tile must be an unblocked board cell.")
-		var tile: Variant = ant_tiles[cell]
-		if not tile is Dictionary:
-			errors.append("Ant tile must define its directions and turnable flag.")
-		elif tile.get("incoming") not in DIRECTIONS or tile.get("outgoing") not in DIRECTIONS or not tile.get("turnable") is bool:
-			errors.append("Ant tile requires cardinal incoming/outgoing directions and a turnable flag.")
 	if sliding_roots:
 		if not has_mechanic("roots"):
 			errors.append("Sliding blocks require root mechanics.")
 		var start: Vector2i=initial_state.get("worm",ABSENT)
-		var entry := sliding_lift_entry()
-		if root_region.has_point(shaft) or (entry-shaft) not in DIRECTIONS:
+		var entry := sliding_lift_entry() if shaft!=ABSENT else start
+		if shaft!=ABSENT and (root_region.has_point(shaft) or (entry-shaft) not in DIRECTIONS):
 			errors.append("The lift must be beside the sliding region.")
-		if start!=shaft and not root_region.has_point(start):
+		if (shaft==ABSENT or start!=shaft) and not root_region.has_point(start):
 			errors.append("The worm must start on the board or in the lift.")
 		for depth in worm_layers:
 			var empty := start if depth==initial_state.get("worm_layer",-1) and start!=shaft else entry
@@ -148,7 +166,7 @@ func validate() -> PackedStringArray:
 					var cell := Vector2i(x,y)
 					if not _inside(cell): errors.append("Sliding region must fit the board.")
 					if initial_pipes.has(Vector3i(x,y,depth)) == (cell==empty):
-						errors.append("Each sliding floor requires one empty cell at its worm or lift entrance.")
+						errors.append("Each sliding floor requires one empty cell at the worm or entrance.")
 		var fixed_roots := root_links.keys()+[water_source,root_outlet]
 		for key in fixed_roots:
 			if _root_cell(key) and key.z in worm_layers and root_region.has_point(Vector2i(key.x,key.y)):
