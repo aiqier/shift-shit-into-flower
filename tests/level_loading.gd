@@ -34,7 +34,8 @@ func _initialize() -> void:
 	check_relocated_target()
 	check_root_layout()
 	check_snapshot_isolation()
-	check_ant_side_cut()
+	check_ant_routes()
+	check_ant_merges()
 	print("Level loading: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)
 
@@ -73,15 +74,12 @@ func check_basic_level() -> void:
 
 func check_load_isolation() -> void:
 	w.load_level(DEMO)
-	w.state.beetle=Vector2i(2,3)
-	w.move_actor(Vector2i.RIGHT)
-	w.state.layer=0
-	w.move_actor(Vector2i.UP)
-	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
-	w.move_actor(Vector2i.RIGHT)
-	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*2)
-	w._process(w.SEED_FALL_SECONDS*0.25)
-	check(not w.state.ball_push.is_empty() and w.state.seed_fall>0 and w.state.seed_fall<1 and not w.history.is_empty(),"Isolation fixture includes a rolling ball, a falling seed and undo history")
+	take_ant_shortcut()
+	check(w.fruit_ant_path().is_empty() and w.state.fruit_fall<0.0,"Even an assembled line waits for the fruit to land")
+	drop_demo_fruit()
+	w.advance_ant(w.ANT_CUT_SECONDS)
+	w.advance_ant(w.ANT_CARRY_SECONDS*0.5)
+	check(w.state.ant_piece_age>0 and not w.history.is_empty(),"Isolation fixture includes moving fruit cargo and undo history")
 	w.load_level(BASIC)
 	var basic_initial: Dictionary=w.state.capture()
 	w._process(10.0)
@@ -95,20 +93,30 @@ func check_load_isolation() -> void:
 	check(w.ending_time>0,"Switch away during an active ending")
 	w.load_level(DEMO)
 	check(w.state.layer==1 and w.state.moves==0 and w.state.seed_fall<0,"Returning to the demo restores its start")
-	check(w.state.ball_push.is_empty() and w.state.eaten.is_empty(),"Returning to the demo has no in-flight work")
+	check(w.state.ball_push.is_empty() and w.state.eaten.is_empty() and w.state.ant_piece_age<0 and w.state.fruit_remaining==DEMO.fruit_pieces,"Returning to the demo has no in-flight work")
 	check(w.ending_time<0 and not w.level_complete and w.history.is_empty() and w.view_progress==1,"Load clears camera transition, ending and history")
 	check(w.view_zoom==1 and w.view_offset==Vector2.ZERO and w.view_snapshot==null,"Load clears cinematic camera state")
-	# Rotating mutable pipes must never edit the source Resource or its nested arrays.
-	var key := Vector3i(2,4,2)
+	# A moved block keeps its ports and owns a copy of the source data.
+	var key := Vector3i(3,4,2)
 	var original: Array=DEMO.initial_pipes[key].ports.duplicate()
+	w.state.ball=Vector2i(7,6)
 	w.select_layer(2)
 	w.move_actor(Vector2i.LEFT)
 	w._process(w.SLIDE_SECONDS)
-	w.interact(Vector2i(2,4))
-	check(w.state.pipes[key].ports!=original,"Pipe rotation changes the live state")
-	check(DEMO.initial_pipes[key].ports==original and w.level.initial_pipes[key].ports==original,"Pipe rotation preserves both source and loaded definitions")
+	var moved := Vector3i(4,4,2)
+	check(not w.state.pipes.has(key) and w.state.pipes[moved].ports==original,"Sliding changes only the position of the root block")
+	w.advance_view(w.SHIFT_SECONDS)
+	var after_slide: Dictionary=w.state.capture()
+	var right_click := InputEventMouseButton.new()
+	right_click.button_index=MOUSE_BUTTON_RIGHT
+	right_click.position=w.iso(Vector2(2,4),2)
+	right_click.pressed=true
+	w._unhandled_input(right_click)
+	check(w.state.capture()==after_slide,"Right-click leaves adjacent roots unchanged")
+	w.state.pipes[moved].ports[0]=1
+	check(DEMO.initial_pipes[key].ports==original and w.level.initial_pipes[key].ports==original,"Live root data does not alter the level resource")
 	w.undo_move()
-	check(w.state.pipes[key].ports==original,"Undo restores the initial pipe orientation")
+	check(w.state.pipes[key].ports==original and not w.state.pipes.has(moved),"Undo restores the initial root block position and ports")
 	w.reset_garden()
 	check(w.state.pipes[key].ports==original and w.history.is_empty(),"Restart constructs fresh pipe state")
 
@@ -140,23 +148,25 @@ func check_root_layout() -> void:
 	definition.target+=Vector2i(1,1)
 	definition.root_region.position+=Vector2i(1,1)
 	definition.initial_state["worm"]+=Vector2i(1,1)
+	definition.ant_nest=Vector2i(-9,-9)
+	definition.initial_state.erase("ant_sections")
+	definition.fruit_pieces=0
 	definition.initial_state["seed"]=definition.target
 	definition.initial_state["root_growth"]=1.0
 	definition.initial_state["ball"]=Vector2i(7,6)
+	definition.initial_state["beetle"]=Vector2i(1,5)
 	check(w.load_level(definition),"Load the root puzzle at new coordinates")
 	w.select_layer(2)
 	for direction in [Vector2i.LEFT,Vector2i.UP]:
 		w.move_actor(direction)
 		w._process(w.SLIDE_SECONDS)
-	w.interact(Vector2i(4,3))
 	check(w.state.watered and w.state.wet.has(definition.root_outlet),"Configured root connections carry water to the relocated outlet")
 	check(w.state.seed_connected.has(definition.water_source),"The seed-side network reaches the configured source")
 	check(not w.state.wet.has(DEMO.water_source),"The old source coordinate is not implicitly active")
 
 func check_snapshot_isolation() -> void:
 	w.load_level(DEMO)
-	w.state.beetle=Vector2i(2,3)
-	w.move_actor(Vector2i.RIGHT)
+	w.move_actor(Vector2i.LEFT)
 	var snapshot: Dictionary=w.state.capture()
 	var elapsed: float=snapshot.ball_push.elapsed
 	w.state.ball_push.elapsed+=0.1
@@ -168,49 +178,87 @@ func check_snapshot_isolation() -> void:
 	w.state.pipes[Vector3i(3,3,2)].ports[0]=1
 	check(snapshot.ball_push.elapsed==elapsed and snapshot.pipes[Vector3i(3,3,2)].ports==[0,3],"Restoring a snapshot does not share its mutable collections")
 
-func check_ant_side_cut() -> void:
-	w.load_level(DEMO)
-	var outside: Vector2i=w.level.ant_route[0]-(w.level.ant_route[1]-w.level.ant_route[0])
-	check(not w.inside(outside),"The demo ant route enters from outside the board")
-	check(w.ant_lane_position(3.5,0.0).is_equal_approx(w.iso(Vector2(4.5,3),1)),"Ants follow the second leg of the bend")
-	var original_food: Vector2i=w.state.food
-	w.state.food=Vector2i(7,4)
-	w.advance_ant(w.ANT_CUT_SECONDS)
-	check(w.state.ant_cut_age<0 and w.state.ant_piece_age<0,"Ants wait while food is out of reach")
-	check(w.surface_blocks_beetle(w.level.ant_route.back()),"The beetle cannot step on resting ants")
-	w.state.food=original_food
-	var original_dung: Vector2i=w.state.ball
-	w.advance_ant(w.ANT_CUT_SECONDS*0.5)
-	check(w.state.ant_cut_age>0 and w.state.ant_piece_age<0,"Ants start cutting when the food is at their endpoint")
-	w.state.beetle=Vector2i(2,3)
-	w.move_actor(Vector2i.RIGHT)
-	w.advance_ant(0.1)
-	check(w.state.ant_cut_age<0 and w.state.ant_piece_age<0,"Moving the food interrupts the cut")
-	w.advance_ball_push(w.DUNG_PUSH_SECONDS)
-	check(w.state.food==Vector2i(4,3) and w.state.ball==original_dung,"The food ball moves separately from the dung")
-	check(not w.ant_occupies(Vector2i(4,3),w.state.food) and w.ant_occupies(Vector2i(5,3),w.state.food),"Moving the food removes only the last occupied tile")
-	w.undo_move()
-	w.advance_ant(w.ANT_CUT_SECONDS*0.5)
-	check(w.state.food==original_food and w.state.ant_piece_age==0,"The ant cuts off a piece without moving the ball")
-	w.advance_ant((w.level.ant_route.size()+2)*w.ANT_VISUAL_SECONDS)
-	check(w.state.ant_piece_age<0 and w.state.food==original_food and w.state.ball==original_dung,"A piece leaves the board while both balls stay in place")
-	check(not w.state.goal_reached,"Ant activity adds no completion condition")
+func take_ant_shortcut() -> void:
+	for direction in [
+		Vector2i.LEFT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP, Vector2i.UP,
+		Vector2i.DOWN, Vector2i.RIGHT, Vector2i.RIGHT, Vector2i.UP, Vector2i.UP,
+		Vector2i.LEFT, Vector2i.LEFT
+	]:
+		check(w.can_move(direction),"The short route can be assembled with ordinary moves")
+		w.move_actor(direction)
+		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
 
-	w.state.ball=Vector2i(6,4)
-	for i in range(2):
-		check(w.can_move(Vector2i.RIGHT),"The food can move toward the entrance on the first leg")
-		w.move_actor(Vector2i.RIGHT)
-		w.advance_ball_push(w.DUNG_PUSH_SECONDS)
-	check(w.state.food==Vector2i(5,3) and not w.ground_obstacle(Vector2i(6,3)) and not w.can_move(Vector2i.RIGHT),"An open tile past the bend does not allow pushing the food off its route")
-	w.state.beetle=Vector2i(6,3)
-	check(not w.can_move(Vector2i.LEFT),"Pushing the food back onto the vacated segment would lengthen the route")
-	w.state.beetle=Vector2i(5,4)
-	for row in range(2,-1,-1):
-		check(w.can_move(Vector2i.UP),"Turning at the bend continues to shorten the route")
-		w.move_actor(Vector2i.UP)
-		w.advance_ball_push(w.DUNG_PUSH_SECONDS)
-		check(w.state.food.y==row and w.state.beetle==w.state.food+Vector2i.DOWN,"The ball advances and the beetle follows into the vacated square")
-		check(not w.ant_occupies(w.state.beetle,w.state.food),"The shortened ant route stays ahead of the beetle")
-	check(not w.can_move(Vector2i.UP),"The food ball stops at the board edge")
+func drop_demo_fruit() -> void:
+	w.select_layer(0)
+	w.move_actor(Vector2i.UP)
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
+	w.move_actor(Vector2i.RIGHT)
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*2)
+	w.advance_canopy(w.FRUIT_FALL_SECONDS)
+	w.select_layer(1)
+
+func check_ant_routes() -> void:
+	w.load_level(DEMO)
+	drop_demo_fruit()
+	var start: Dictionary=w.state.capture()
+	w.advance_ant(2.0)
+	check(w.fruit_ant_path().is_empty() and w.state.capture()==start,"Resting ants don't start a march or change cells")
+	w.state.beetle=Vector2i(4,3)
+	check(not w.can_move(Vector2i.UP),"The beetle cannot push an ant section directly")
+	w.state.beetle=start.beetle
+	w.state.fallen_rocks[Vector2i(4,4)]=1.0
+	check(not w.can_move(Vector2i.LEFT),"A dung shove needs an open destination for the ants")
+	w.state.fallen_rocks.erase(Vector2i(4,4))
+	w.move_actor(Vector2i.LEFT)
+	check(w.fruit_ant_path().is_empty(),"The route waits for the pushed ants to arrive")
+	w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+	var shifted: Array=start.ant_sections.duplicate()
+	shifted[0]=Vector2i(4,4)
+	check(w.state.ant_sections==shifted,"Only the pushed group changes position")
 	w.undo_move()
-	check(w.state.food.y==1 and w.ant_occupies(w.level.ant_route.front(),w.state.food),"Undo restores the previous length of the ant route")
+	check(w.state.capture()==start,"Undo restores all ant and dung positions")
+	take_ant_shortcut()
+	var path: Array=w.fruit_ant_path()
+	check(path==[Vector2i(3,2),Vector2i(3,3),Vector2i(2,3)],"The short route uses two ant groups and ends at the fruit")
+	check(w.ant_actions_locked(),"A completed line commits the delivery before the player can rearrange it")
+	var remaining: int=w.state.fruit_remaining
+	w.advance_ant(w.ANT_CUT_SECONDS)
+	check(w.state.ant_sections.size()==start.ant_sections.size() and w.state.ant_walk.size()==path.size()-1,"Only the two groups on the short route start walking")
+	check(w.state.ant_piece_age>=0 and w.state.fruit_remaining==remaining,"A piece starts its trip before being delivered")
+	w.advance_ant((path.size()-1)*w.ANT_CARRY_SECONDS)
+	check(w.state.fruit_remaining==remaining-1 and w.state.ball==Vector2i(4,2),"Each trip removes one fruit piece while the dung stays in place")
+	w.advance_ant(w.ANT_CUT_SECONDS)
+	w.advance_ant((path.size()-1)*w.ANT_CARRY_SECONDS)
+	check(w.state.ant_shortfall and w.state.ant_retreat==path and w.state.ant_sections.size()==2,"The short crew leaves after taking its share")
+	w.advance_ant(w.ANT_WALK_SECONDS*path.size())
+	check(w.state.ant_retreat.is_empty() and w.state.fruit_remaining==2 and not w.inside(w.state.seed),"After the crew goes home the leftover fruit causes a loss")
+	check(not w.can_move(Vector2i.DOWN),"The failed attempt waits for undo or restart")
+	w.undo_move()
+	check(not w.state.ant_shortfall and w.state.fruit_remaining==remaining and w.state.ant_sections==shifted and w.fruit_ant_path().is_empty(),"Undo restores the fruit, the departed ants and the gap")
+	w.state.ant_sections.assign([Vector2i(3,3),Vector2i(3,2),Vector2i(4,2),Vector2i(5,2)])
+	check(w.fruit_ant_path()==path,"Groups extending sideways past the fruit contact are excluded")
+
+func check_ant_merges() -> void:
+	w.load_level(DEMO)
+	w.state.ant_sections[2]=Vector2i(4,4)
+	var start: Dictionary=w.state.capture()
+	w.move_actor(Vector2i.LEFT)
+	w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+	check(w.state.ball==Vector2i(5,4) and w.state.ant_sections==[Vector2i(4,2),Vector2i(4,4),Vector2i(3,3)],
+		"A dung shove merges two ant sections into one occupied cell")
+	check(w.state.ant_walk.is_empty(),"Merging resting groups doesn't start a march")
+	w.undo_move()
+	check(w.state.capture()==start,"Undo restores the separate groups after merging")
+
+	w.load_level(DEMO)
+	w.state.ant_sections.assign([Vector2i(3,3)])
+	w.state.beetle=Vector2i(5,3)
+	w.state.ball=Vector2i(4,3)
+	var before_nest: Dictionary=w.state.capture()
+	w.move_actor(Vector2i.LEFT)
+	w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+	check(w.state.ball==Vector2i(3,3) and not w.ant_occupies(Vector2i(3,3)) and w.level.ant_nest not in w.state.ant_sections,
+		"Pushing a section into the nest clears the source without leaving a visible group in the nest")
+	check(not w.can_move(Vector2i.LEFT),"Dung still cannot enter an empty nest directly")
+	w.undo_move()
+	check(w.state.capture()==before_nest,"Undo restores a group pushed into the nest")

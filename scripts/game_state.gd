@@ -10,14 +10,22 @@ var ball := ABSENT
 var ball_rolled := false
 var ball_spin := 0.0
 var ball_push: Dictionary = {}
-var food := ABSENT
+var ant_sections: Array[Vector2i] = []
+var ant_walk: Dictionary = {}
+var ant_retreat: Array[Vector2i] = []
+var ant_retreat_phases: Array[float] = []
+var ant_retreat_age := 0.0
+var ant_shortfall := false
+var fruit_remaining := 0
+var fruit_fall := 1.0
+var seed_reveal_age := -1.0
 var ant_cut_age := -1.0
 var ant_piece_age := -1.0
-var ant_piece_from := -1
 var dung_delivery_age := -1.0
 var seed := ABSENT
 var seed_fall := -1.0
 var root_growth := 0.0
+var plant_growth := 0.0
 var worm := ABSENT
 var worm_layer := -1
 var caterpillar := ABSENT
@@ -42,6 +50,9 @@ static func from_level(definition) -> RefCounted:
 	var state = load("res://scripts/game_state.gd").new()
 	state.restore(definition.initial_state)
 	state.pipes = definition.initial_pipes.duplicate(true)
+	if state.seed != definition.target:
+		state.fruit_remaining = definition.fruit_pieces
+		if definition.fruit_in_canopy and state.fruit_remaining>0: state.fruit_fall=-1.0
 	state.layer = definition.start_layer
 	state.message = definition.intro
 	return state
