@@ -49,7 +49,8 @@ func _initialize() -> void:
 		for x in range(8):
 			for y in range(8):
 				var cell := Vector2i(x,y)
-				check(w.cell_at(w.iso(Vector2(cell),n),n)==cell,"Three-layer grid picking")
+				var position: Vector2=w.board_transform()*w.iso(Vector2(cell),n)
+				check(w.cell_at(position,n)==cell,"Three-layer grid picking at play zoom")
 	var shift := InputEventKey.new()
 	shift.keycode=KEY_SHIFT
 	shift.pressed=true
@@ -77,10 +78,10 @@ func _initialize() -> void:
 	var leaf_click := InputEventMouseButton.new()
 	leaf_click.button_index=MOUSE_BUTTON_LEFT
 	leaf_click.pressed=true
-	leaf_click.position=w.iso(Vector2(3,2),0)
+	leaf_click.position=w.board_transform()*w.iso(Vector2(3,2),0)
 	w._unhandled_input(leaf_click)
 	check(w.state.caterpillar_run.is_empty(),"A diagonal click does not choose a straight branch")
-	leaf_click.position=w.iso(Vector2(5,1),0)
+	leaf_click.position=w.board_transform()*w.iso(Vector2(5,1),0)
 	w._unhandled_input(leaf_click)
 	check(not w.state.caterpillar_run.is_empty() and w.state.facing==Vector2i.RIGHT,"Clicking a distant leaf on the connected branch chooses its direction")
 	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
@@ -93,7 +94,7 @@ func _initialize() -> void:
 	check(w.state.fallen_leaves.has(Vector2i(4,0)) and not w.ground_obstacle(Vector2i(4,0)),"The unsupported branch and rock start falling")
 	w._process(w.LEAF_FALL_SECONDS)
 	check(w.ground_obstacle(Vector2i(4,0)) and not w.inside(w.state.seed),"The fallen rock lands while the seed stays inside the fruit")
-	check(w.state.fruit_fall>0.0 and w.state.fruit_fall<1.0,"The fruit drops and bounces before it settles")
+	check(w.state.fruit_fall>0.0 and w.state.fruit_fall<1.0,"The fruit drops before it settles in the soil")
 	w.undo_move()
 	check(not w.state.pupated and w.state.eaten.size()==1 and not w.ground_receives_light(w.level.target),"Undo restores the shaded canopy and prior feeding state")
 	check(w.state.facing==Vector2i.UP and w.state.fallen_rocks.is_empty() and w.canopy_present(Vector2i(4,0)),"Undo restores facing and the suspended rock")
@@ -107,48 +108,55 @@ func _initialize() -> void:
 	check(w.state.fruit_fall==1.0,"The fruit lands at the target before ant transport")
 	w.select_layer(1)
 	var initial_sections: Array=w.state.ant_sections.duplicate()
-	check(initial_sections.size()==4 and w.fruit_ant_path().is_empty() and w.state.ant_walk.is_empty(),"Ants rest on their starting cells until connected to the fruit")
-	check(w.can_move(Vector2i.LEFT),"The dung can shift a resting ant section")
-	w.move_actor(Vector2i.LEFT)
+	var cheese_path: Array=w.ant_path_to(w.level.ant_cheese)
+	check(initial_sections.size()==4 and w.fruit_ant_path().is_empty() and cheese_path==[Vector2i(2,3),Vector2i(2,2),Vector2i(1,2),Vector2i(1,1),Vector2i(1,0)],"All four groups start on one cheese route")
+	for section in initial_sections:
+		check(w.state.ant_walk.get(section,{}).get("cheese",false),"Each starting ant group walks to the cheese")
+	var before_cheese: Dictionary=w.state.capture()
+	w.state.beetle=Vector2i(0,4)
+	w.state.ball=Vector2i(1,4)
+	check(not w.can_move(Vector2i.RIGHT),"Dung cannot push through the fixed cheese")
+	w.state.restore(before_cheese)
+	w.move_actor(Vector2i.RIGHT)
 	check(not w.state.ball_rolled and w.state.ball_push.shaping,"The first dung push starts by shaping the heap")
 	w._process(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+	check(w.ant_path_to(w.level.ant_cheese).is_empty(),"Moving the end group disconnects the cheese")
 	var shifted: Array=initial_sections.duplicate()
-	shifted[0]=Vector2i(4,4)
-	check(w.state.ant_sections==shifted and w.fruit_ant_path().is_empty(),"The first push moves one group and leaves the route open")
-	walk_to(Vector2i(5,3))
-	w.move_actor(Vector2i.DOWN)
-	w._process(w.DUNG_PUSH_SECONDS)
-	walk_to(Vector2i(6,5))
-	w.move_actor(Vector2i.LEFT)
-	w._process(w.DUNG_PUSH_SECONDS)
-	walk_to(Vector2i(4,6))
-	w.move_actor(Vector2i.UP)
-	w._process(w.DUNG_PUSH_SECONDS)
-	shifted[0]=Vector2i(4,3)
+	var route := [
+		[Vector2i(1,3),Vector2i.RIGHT],[Vector2i(2,3),Vector2i.RIGHT],
+		[Vector2i(4,2),Vector2i.DOWN],[Vector2i(4,3),Vector2i.DOWN],
+		[Vector2i(3,5),Vector2i.RIGHT],[Vector2i(5,6),Vector2i.UP],
+		[Vector2i(5,5),Vector2i.UP],[Vector2i(4,3),Vector2i.RIGHT],
+		[Vector2i(6,4),Vector2i.UP],[Vector2i(7,2),Vector2i.LEFT],
+		[Vector2i(6,2),Vector2i.LEFT]
+	]
+	for push in route:
+		walk_to(push[0])
+		check(w.can_move(push[1]),"The dung can make the next push around the cheese trail")
+		w.move_actor(push[1])
+		w._process(w.DUNG_PUSH_SECONDS)
+	shifted[0]=Vector2i(3,2)
 	var path: Array=w.fruit_ant_path()
-	check(w.state.ant_sections==shifted and path==[Vector2i(4,1),Vector2i(4,2),Vector2i(4,3),Vector2i(3,3),Vector2i(2,3)],"All four groups form one trail from fruit to nest")
+	check(w.ant_path_to(w.level.ant_cheese).is_empty() and w.state.ant_sections==shifted and path==[Vector2i(3,2),Vector2i(2,2),Vector2i(1,2),Vector2i(1,1),Vector2i(1,0)],"The same four groups form the fruit trail")
 	for i in range(w.level.fruit_pieces):
 		w.advance_ant(w.ANT_CUT_SECONDS)
 		w.advance_ant((path.size()-1)*w.ANT_CARRY_SECONDS)
 	check(w.state.ant_sections.is_empty() and w.state.ant_retreat==path,"All four groups carry fruit and head back into the nest")
-	check(w.ant_occupies(Vector2i(4,1)),"Retreating ants still occupy the path before moving off it")
+	check(w.ant_occupies(Vector2i(3,2)),"Retreating ants still occupy the path before moving off it")
 	check(not w.inside(w.state.seed) and w.state.fruit_remaining==0 and w.state.seed_reveal_age==0.0 and w.state.root_growth==0,"The last delivered piece starts the seed reveal")
 	w._process(w.SEED_REVEAL_SECONDS*0.5)
 	check(not w.inside(w.state.seed) and w.state.root_growth==0,"The seed is revealed before it starts to germinate")
 	w._process(w.SEED_REVEAL_SECONDS*0.5)
-	check(w.state.seed==w.level.target and w.state.root_growth==0 and w.ant_occupies(Vector2i(4,1)),"The seed settles before its roots grow, while the ants are still walking")
+	check(w.state.seed==w.level.target and w.state.root_growth==0 and w.ant_occupies(Vector2i(3,2)),"The seed settles before its roots grow, while the ants are still walking")
 	w._process(w.ROOT_GROWTH_SECONDS*0.5)
 	check(is_equal_approx(w.state.root_growth,0.5) and w.state.seed_connected.is_empty(),"A landed seed grows roots automatically")
-	check(not w.ant_occupies(Vector2i(4,1)) and w.ant_occupies(Vector2i(4,2)),"The retreat clears the path one tile at a time")
+	check(not w.ant_occupies(Vector2i(3,2)) and w.ant_occupies(Vector2i(2,2)),"The retreat clears the path one tile at a time")
 	w._process(w.ROOT_GROWTH_SECONDS*0.5)
 	check(w.state.root_growth==1 and not w.state.watered and not w.state.seed_connected.is_empty(),"Roots reach the underground network before receiving water")
 	w._process(w.ANT_WALK_SECONDS*path.size())
-	check(w.state.ant_retreat.is_empty() and w.state.ant_retreat_phases.is_empty() and not w.ant_occupies(Vector2i(4,2)),"Ants disappear after entering the nest")
+	check(w.state.ant_retreat.is_empty() and w.state.ant_retreat_phases.is_empty() and not w.ant_occupies(Vector2i(1,1)),"Ants disappear after entering the nest")
 	w.visual_clock=0.65
 	check(w.seed_root_pulse(Vector3i(3,1,2))>0 and w.seed_root_pulse(w.level.water_source)==0,"Only seed-connected roots pulse; isolated wet roots do not")
-	for i in range(2):
-		w.move_actor(Vector2i.UP)
-		w._process(w.DUNG_PUSH_SECONDS)
 	# The first root slide moves the linked rock out of the surface passage.
 	w.select_layer(2)
 	var hidden_layer := InputEventKey.new()
@@ -240,8 +248,53 @@ func _initialize() -> void:
 	check(w.state.eaten.size()==count,"A pupa cannot eat additional leaves")
 	check_canopy_edge_cases()
 	check_leaf_paths()
+	check_resin_trap()
+	check_mycelium_trap()
 	print("Three-layer demo: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)
+
+func check_resin_trap() -> void:
+	w.reset_garden()
+	walk_to(Vector2i(0,6))
+	var before_trap: Dictionary=w.state.capture()
+	w.move_actor(Vector2i.DOWN)
+	check(w.state.beetle==Vector2i(0,7) and w.state.resin_trap_age==0.0,"Stepping onto resin triggers the trap")
+	w._process(w.AMBER_SET_SECONDS)
+	check(w.state.resin_trap_age==w.AMBER_SET_SECONDS and not w.can_move(Vector2i.UP),"Amber sets and the beetle cannot leave")
+	w.undo_move()
+	check(w.state.capture()==before_trap and w.can_move(Vector2i.DOWN),"Undo returns the beetle to the tile before the resin")
+	w.move_actor(Vector2i.DOWN)
+	w.reset_garden()
+	check(w.state.resin_trap_age<0.0 and w.state.beetle==w.level.initial_state.beetle,"Restart clears the resin trap state")
+
+func check_mycelium_trap() -> void:
+	w.reset_garden()
+	var trap := Vector2i(4,7)
+	walk_to(trap+Vector2i.UP)
+	w.move_actor(Vector2i.DOWN)
+	check(w.state.beetle==trap and w.state.mushrooms.is_empty(),"The beetle can walk on dormant mycelium")
+	w.reset_garden()
+	for i in range(3):
+		w.move_actor(Vector2i.RIGHT)
+		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+	walk_to(Vector2i(4,2))
+	for i in range(3):
+		w.move_actor(Vector2i.DOWN)
+		w.advance_ball_push(w.DUNG_PUSH_SECONDS)
+	check(w.state.ball==trap+Vector2i.UP and w.can_move(Vector2i.DOWN),"The dung can be pushed into the optional trap")
+	var before: Dictionary=w.state.capture()
+	w.move_actor(Vector2i.DOWN)
+	w.advance_ball_push(w.DUNG_PUSH_SECONDS*0.5)
+	check(w.state.ball==trap and w.state.mushrooms.is_empty(),"The dung rolls to the trap before transforming")
+	w.advance_ball_push(w.DUNG_PUSH_SECONDS*0.5)
+	check(not w.inside(w.state.ball) and w.state.mushrooms==[trap] and not w.state.fertilized,"The fungus consumes the dung and leaves one mushroom")
+	check(not w.can_move(Vector2i.DOWN),"The mushroom blocks entry")
+	w.undo_move()
+	check(w.state.capture()==before and w.can_move(Vector2i.DOWN),"Undo restores the dung and dormant mycelium")
+	w.move_actor(Vector2i.DOWN)
+	w.advance_ball_push(w.DUNG_PUSH_SECONDS)
+	w.reset_garden()
+	check(w.state.mushrooms.is_empty() and w.state.ball==w.level.initial_state.ball,"Restart clears the mushroom and restores the dung")
 
 func run_to_seed(garden) -> void:
 	garden.move_actor(Vector2i.UP)

@@ -73,7 +73,7 @@ func check_basic_level() -> void:
 	check(w.level.id==DEMO.id,"Next level loads the next configured resource")
 
 func check_load_isolation() -> void:
-	w.load_level(DEMO)
+	load_shortcut_fixture()
 	take_ant_shortcut()
 	check(w.fruit_ant_path().is_empty() and w.state.fruit_fall<0.0,"Even an assembled line waits for the fruit to land")
 	drop_demo_fruit()
@@ -95,7 +95,7 @@ func check_load_isolation() -> void:
 	check(w.state.layer==1 and w.state.moves==0 and w.state.seed_fall<0,"Returning to the demo restores its start")
 	check(w.state.ball_push.is_empty() and w.state.eaten.is_empty() and w.state.ant_piece_age<0 and w.state.fruit_remaining==DEMO.fruit_pieces,"Returning to the demo has no in-flight work")
 	check(w.ending_time<0 and not w.level_complete and w.history.is_empty() and w.view_progress==1,"Load clears camera transition, ending and history")
-	check(w.view_zoom==1 and w.view_offset==Vector2.ZERO and w.view_snapshot==null,"Load clears cinematic camera state")
+	check(w.view_zoom==w.PLAY_VIEW_ZOOM and w.view_offset==w.PLAY_VIEW_OFFSET and w.view_snapshot==null,"Load restores the play camera")
 	# A moved block keeps its ports and owns a copy of the source data.
 	var key := Vector3i(3,4,2)
 	var original: Array=DEMO.initial_pipes[key].ports.duplicate()
@@ -109,7 +109,7 @@ func check_load_isolation() -> void:
 	var after_slide: Dictionary=w.state.capture()
 	var right_click := InputEventMouseButton.new()
 	right_click.button_index=MOUSE_BUTTON_RIGHT
-	right_click.position=w.iso(Vector2(2,4),2)
+	right_click.position=w.board_transform()*w.iso(Vector2(2,4),2)
 	right_click.pressed=true
 	w._unhandled_input(right_click)
 	check(w.state.capture()==after_slide,"Right-click leaves adjacent roots unchanged")
@@ -146,9 +146,11 @@ func check_root_layout() -> void:
 	definition.water_source+=shift
 	definition.root_outlet+=shift
 	definition.target+=Vector2i(1,1)
+	definition.obstacles.clear()
 	definition.root_region.position+=Vector2i(1,1)
 	definition.initial_state["worm"]+=Vector2i(1,1)
 	definition.ant_nest=Vector2i(-9,-9)
+	definition.ant_cheese=Vector2i(-9,-9)
 	definition.initial_state.erase("ant_sections")
 	definition.fruit_pieces=0
 	definition.initial_state["seed"]=definition.target
@@ -165,7 +167,7 @@ func check_root_layout() -> void:
 	check(not w.state.wet.has(DEMO.water_source),"The old source coordinate is not implicitly active")
 
 func check_snapshot_isolation() -> void:
-	w.load_level(DEMO)
+	load_shortcut_fixture()
 	w.move_actor(Vector2i.LEFT)
 	var snapshot: Dictionary=w.state.capture()
 	var elapsed: float=snapshot.ball_push.elapsed
@@ -177,6 +179,16 @@ func check_snapshot_isolation() -> void:
 	w.state.ball_push.elapsed+=0.05
 	w.state.pipes[Vector3i(3,3,2)].ports[0]=1
 	check(snapshot.ball_push.elapsed==elapsed and snapshot.pipes[Vector3i(3,3,2)].ports==[0,3],"Restoring a snapshot does not share its mutable collections")
+
+func load_shortcut_fixture() -> void:
+	var definition=DEMO.duplicate(true)
+	definition.ant_cheese=Vector2i(-9,-9)
+	definition.ant_nest=Vector2i(2,3)
+	definition.obstacles.assign([Vector2i(6,3),Vector2i(5,6)])
+	definition.initial_state.beetle=Vector2i(7,4)
+	definition.initial_state.ball=Vector2i(6,4)
+	definition.initial_state.ant_sections=[Vector2i(5,4),Vector2i(4,2),Vector2i(4,1),Vector2i(3,3)]
+	w.load_level(definition)
 
 func take_ant_shortcut() -> void:
 	for direction in [
@@ -198,7 +210,7 @@ func drop_demo_fruit() -> void:
 	w.select_layer(1)
 
 func check_ant_routes() -> void:
-	w.load_level(DEMO)
+	load_shortcut_fixture()
 	drop_demo_fruit()
 	var start: Dictionary=w.state.capture()
 	w.advance_ant(2.0)
@@ -220,7 +232,7 @@ func check_ant_routes() -> void:
 	take_ant_shortcut()
 	var path: Array=w.fruit_ant_path()
 	check(path==[Vector2i(3,2),Vector2i(3,3),Vector2i(2,3)],"The short route uses two ant groups and ends at the fruit")
-	check(w.ant_actions_locked(),"A completed line commits the delivery before the player can rearrange it")
+	check(w.actions_locked(),"A completed line commits the delivery before the player can rearrange it")
 	var remaining: int=w.state.fruit_remaining
 	w.advance_ant(w.ANT_CUT_SECONDS)
 	check(w.state.ant_sections.size()==start.ant_sections.size() and w.state.ant_walk.size()==path.size()-1,"Only the two groups on the short route start walking")
@@ -239,7 +251,7 @@ func check_ant_routes() -> void:
 	check(w.fruit_ant_path()==path,"Groups extending sideways past the fruit contact are excluded")
 
 func check_ant_merges() -> void:
-	w.load_level(DEMO)
+	load_shortcut_fixture()
 	w.state.ant_sections[2]=Vector2i(4,4)
 	var start: Dictionary=w.state.capture()
 	w.move_actor(Vector2i.LEFT)
@@ -250,7 +262,7 @@ func check_ant_merges() -> void:
 	w.undo_move()
 	check(w.state.capture()==start,"Undo restores the separate groups after merging")
 
-	w.load_level(DEMO)
+	load_shortcut_fixture()
 	w.state.ant_sections.assign([Vector2i(3,3)])
 	w.state.beetle=Vector2i(5,3)
 	w.state.ball=Vector2i(4,3)

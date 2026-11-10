@@ -17,7 +17,10 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var shaft: Vector2i = ABSENT
 @export var worm_layers: Array[int] = []
 @export var obstacles: Array[Vector2i] = []
+@export var resin_tiles: Array[Vector2i] = []
+@export var mycelium_tiles: Array[Vector2i] = []
 @export var ant_nest: Vector2i = ABSENT
+@export var ant_cheese: Vector2i = ABSENT
 @export var fruit_pieces: int = 0
 @export var fruit_in_canopy := false
 @export var eat_limit: int = 0
@@ -80,9 +83,17 @@ func validate() -> PackedStringArray:
 		errors.append("Hanging fruit requires a canopy support directly above the target.")
 	if ant_nest!=ABSENT and (not has_mechanic("push") or not _inside(ant_nest) or ant_nest in obstacles or ant_nest in [target,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]):
 		errors.append("The ant nest must occupy a free surface cell.")
+	if ant_cheese!=ABSENT and (ant_nest==ABSENT or not _inside(ant_cheese) or ant_cheese in obstacles or ant_cheese in sections or ant_cheese in [target,ant_nest,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]):
+		errors.append("The cheese must occupy a free surface cell with an ant nest on the map.")
 	for cell in sections:
 		if not _inside(cell) or cell in obstacles or sections.count(cell)>1 or cell in [target,ant_nest,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 			errors.append("The ant section must start in a free board cell: %s" % cell)
+	for cell in resin_tiles:
+		if not has_mechanic("push") or not _inside(cell) or resin_tiles.count(cell)>1 or cell in obstacles or cell in sections or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
+			errors.append("A resin trap must occupy a free surface cell: %s" % cell)
+	for cell in mycelium_tiles:
+		if not has_mechanic("push") or not _inside(cell) or mycelium_tiles.count(cell)>1 or cell in obstacles or cell in sections or cell in resin_tiles or cell in canopy_rocks or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
+			errors.append("A mycelium trap must occupy a free surface cell: %s" % cell)
 	if has_mechanic("canopy"):
 		if 0 not in active_layers: errors.append("Canopy mechanics require the canopy layer.")
 		if eat_limit<1: errors.append("Canopy bite limit must be positive.")
@@ -97,7 +108,7 @@ func validate() -> PackedStringArray:
 		if not _inside(cell) or canopy_nodes[cell] not in ["leaf","branch"]:
 			errors.append("Canopy cells must contain leaves or branches: %s" % cell)
 	for cell in canopy_rocks:
-		if not canopy_nodes.has(cell) or cell in [target,seed_anchor] or cell in obstacles or 1 not in active_layers:
+		if not canopy_nodes.has(cell) or cell in [target,seed_anchor,ant_cheese] or cell in obstacles or 1 not in active_layers:
 			errors.append("Canopy rock requires a support and a free ground destination: %s" % cell)
 	for cell in canopy_mounts:
 		if not canopy_nodes.has(cell) or not canopy_mounts[cell] is Vector2:
@@ -136,7 +147,7 @@ func validate() -> PackedStringArray:
 			var cell := Vector2i(key.x,key.y)
 			if not sliding_roots or key.z!=2 or 1 not in active_layers or not root_region.has_point(cell):
 				errors.append("A surface rock needs a sliding block directly below the surface.")
-			if cell in obstacles or cell in sections or cell in [target,seed_anchor,ant_nest,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
+			if cell in obstacles or cell in sections or cell in resin_tiles or cell in mycelium_tiles or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 				errors.append("A linked surface rock overlaps another surface feature: %s" % cell)
 	for key in root_links:
 		var peer: Variant = root_links[key]
