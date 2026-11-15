@@ -1,16 +1,32 @@
 extends Node2D
 ## Shared board view and controls. Level resources own layouts; GameState owns simulation data.
+signal home_requested
+
 const LevelDefinition = preload("res://scripts/level_definition.gd")
 const GameState = preload("res://scripts/game_state.gd")
 const LevelGoals = preload("res://scripts/level_goals.gd")
-const LEVELS = [preload("res://levels/first_push.tres"), preload("res://levels/demo.tres")]
-@export var level: LevelDefinition = preload("res://levels/demo.tres")
+const FIRST_LEVEL = preload("res://levels/first_push.tres")
+const LEVELS = [
+	FIRST_LEVEL, preload("res://levels/shift_place_detour.tres"),
+	preload("res://levels/shift_place_resin.tres"),
+	preload("res://levels/shift_track_clear.tres"), preload("res://levels/shift_track_fruit.tres"),
+	preload("res://levels/shift_hands_water.tres"), preload("res://levels/shift_hands_together.tres"),
+	preload("res://levels/shift_life_light.tres"), preload("res://levels/shift_life_fruit.tres"),
+	preload("res://levels/shift_life_together.tres"),
+]
+const DEMO = preload("res://levels/demo.tres")
+const HOME_BUTTON := Rect2(718,10,68,27)
+const DEMO_BUTTON := Rect2(794,10,72,27)
+@export var level: LevelDefinition = FIRST_LEVEL
 ## Horizontal strip of 2:1 grass diamonds. A single diamond texture also works.
 @export var grass_tiles: Texture2D
 var state: GameState = GameState.new()
 var loaded_definition: LevelDefinition
 
 const SIZE := 8
+const RIVAL_ESCAPE_STEP_SECONDS := 0.42
+const RIVAL_ESCAPE_WAIT_SECONDS := 3.0
+const RIVAL_ESCAPE_FADE_SECONDS := 0.6
 const TILE := Vector2(36,18)
 const PLAY_VIEW_ZOOM := 1.2
 const PLAY_VIEW_OFFSET := Vector2(480,400)*(1.0-PLAY_VIEW_ZOOM)
@@ -72,6 +88,12 @@ var view_direction := 1.0
 var view_snapshot: Texture2D
 var ending_time := -1.0
 var level_complete := false
+const CHAPTER_SECONDS := 2.4
+const NEXT_LEVEL_SECONDS := 1.3
+var chapter_time := 0.0
+var completion_age := 0.0
+var epilogue_age := 0.0
+var epilogue_texture: Texture2D
 var visual_clock := 0.0
 var hover := Vector2i(-1,-1)
 var history: Array[Dictionary] = []
@@ -92,7 +114,6 @@ const DUNG_DELIVERY_SECONDS := 1.40
 const AMBER_SET_SECONDS := 0.55
 const CANOPY_STEP_SECONDS := 0.62
 var font: Font
-@onready var dung_absorb: AudioStreamPlayer=$DungAbsorb
 
 func _ready() -> void:
 	font=ThemeDB.fallback_font
@@ -110,8 +131,8 @@ func load_level(definition: Resource) -> bool:
 	if not errors.is_empty():
 		push_error("Invalid level: " + "; ".join(errors))
 		return false
+	var previous_chapter := chapter_title(loaded_definition) if loaded_definition!=null else ""
 	# Keep an untouched restart source, and isolate both it and the live layout from shared resources.
-	if dung_absorb!=null: dung_absorb.stop()
 	loaded_definition=definition.duplicate(true) as LevelDefinition
 	level=loaded_definition.duplicate(true) as LevelDefinition
 	state=GameState.from_level(level) as GameState
@@ -119,6 +140,9 @@ func load_level(definition: Resource) -> bool:
 	slide_age=1.0
 	ending_time=-1.0
 	level_complete=false
+	completion_age=0.0
+	epilogue_age=0.0
+	chapter_time=CHAPTER_SECONDS if chapter_title(level)!=previous_chapter and level_index()>=0 else 0.0
 	visual_clock=0.0
 	hover=Vector2i(-1,-1)
 	overview=false
@@ -141,22 +165,41 @@ func level_index() -> int:
 	return -1
 
 func change_level(offset: int) -> bool:
-	var index := level_index()+offset
+	var current := level_index()
+	if current<0: return false
+	var index := current+offset
 	if index<0 or index>=LEVELS.size(): return false
 	return load_level(LEVELS[index])
 
 func next_level() -> bool:
 	return change_level(1)
 
+func chapter_title(definition: Resource) -> String:
+	return definition.title.split(" / ")[0].substr(4) if definition.id!=DEMO.id else ""
+
 func next_layer() -> int:
 	var index: int=level.active_layers.find(state.layer)
 	return level.active_layers[(index+1)%level.active_layers.size()]
 
 func _process(delta: float) -> void:
+	if level_complete and level.id=="shift_life_together":
+		epilogue_age+=delta
+		if epilogue_texture==null: epilogue_texture=load("res://assets/ending/farewell.png")
+	chapter_time=maxf(0.0,chapter_time-delta)
+	if level_complete and level_index()>=0 and level_index()<LEVELS.size()-1:
+		completion_age+=delta
+		if completion_age>=NEXT_LEVEL_SECONDS:
+			next_level()
+			return
 	visual_clock+=delta
+	for rival in state.rivals: rival["age"]=minf(SLIDE_SECONDS,float(rival.get("age",SLIDE_SECONDS))+delta)
 	if state.pupated: state.pupa_age+=delta
 	slide_age=minf(1.0,slide_age+delta/SLIDE_SECONDS)
 	advance_view(delta)
+	if state.rival_failed:
+		advance_rival_escape(delta)
+		queue_redraw()
+		return
 	if state.resin_trap_age>=0.0:
 		if not state.ball_push.is_empty():
 			advance_ball_push(delta)
@@ -176,12 +219,9 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		return
 	if state.dung_delivery_age>=0:
-		var previous := state.dung_delivery_age
 		state.dung_delivery_age+=delta
 		if state.dung_delivery_age>=DUNG_DELIVERY_SECONDS:
 			deposit_dung()
-		elif previous<DUNG_ABSORB_AT and state.dung_delivery_age>=DUNG_ABSORB_AT:
-			dung_absorb.play(state.dung_delivery_age-DUNG_ABSORB_AT)
 	advance_ball_push(delta)
 	if state.seed==level.target:
 		state.root_growth=minf(state.root_growth+delta/ROOT_GROWTH_SECONDS,1.0)
@@ -211,7 +251,7 @@ func flower_progress() -> float:
 	return clampf((ending_time-END_BLOOM_START)/BLOOM_SECONDS,0,1)
 
 func staged_plant() -> bool:
-	return "water" in level.plant_requirements and "light" in level.plant_requirements
+	return state.plant_growth>0.0 or "water" in level.plant_requirements or level.water_available
 
 func advance_plant(delta: float) -> void:
 	if not state.watered: return
@@ -433,6 +473,47 @@ func _draw() -> void:
 	draw_view_transition()
 	if ending_time>=0: draw_ending_hud()
 	else: draw_hud()
+	if chapter_time>0: draw_chapter_title()
+	if epilogue_age>0 and epilogue_texture!=null: draw_epilogue()
+
+func draw_epilogue() -> void:
+	var opacity := smoothstep(0.0,1.8,epilogue_age)
+	draw_rect(Rect2(0,0,960,820),Color(Color("24231c"),opacity))
+	var image_size := epilogue_texture.get_size()
+	var fit := minf(960.0/image_size.x,820.0/image_size.y)
+	var zoom := lerpf(1.0,1.035,clampf(epilogue_age/18.0,0.0,1.0))
+	var size := image_size*fit*zoom
+	var at := (Vector2(960,820)-size)*0.5
+	draw_texture_rect(epilogue_texture,Rect2(at,size),false,Color(1,1,1,opacity))
+	var flight := smoothstep(0.0,1.0,clampf((epilogue_age-2.0)/12.0,0.0,1.0))
+	var butterfly := (at+size*Vector2(0.20,0.79)).bezier_interpolate(at+size*Vector2(0.23,0.49),at+size*Vector2(0.70,0.50),at+size*Vector2(0.58,0.32),flight)
+	butterfly+=Vector2(sin(epilogue_age*2.3)*4,sin(epilogue_age*1.7)*3)*(1.0-flight)
+	var flutter := 0.24+0.76*absf(sin(epilogue_age*8.0))
+	var wing_size := lerpf(10.0,2.0,flight)
+	var wing_alpha := opacity*(1.0-smoothstep(0.88,1.0,flight))
+	for side in [-1,1]:
+		var wing := PackedVector2Array([butterfly,butterfly+Vector2(side*wing_size*flutter,-wing_size),butterfly+Vector2(side*wing_size*1.25*flutter,2),butterfly+Vector2(side*wing_size*0.55*flutter,wing_size*0.7)])
+		draw_colored_polygon(wing,Color(Color("bc8547"),wing_alpha))
+		wing.append(wing[0])
+		draw_polyline(wing,Color(Color("312b20"),wing_alpha),1,true)
+	draw_line(butterfly-Vector2(0,wing_size*0.5),butterfly+Vector2(0,wing_size*0.6),Color(Color("312b20"),wing_alpha),1.5,true)
+	if epilogue_age>4:
+		label_at(Vector2(30,799),"ESC  HOME     R  RESTART     Z  UNDO",12,Color(Color("d8c99e"),opacity*0.7))
+
+func draw_chapter_title() -> void:
+	var elapsed := CHAPTER_SECONDS-chapter_time
+	var opacity := minf(smoothstep(0.0,0.3,elapsed),smoothstep(0.0,0.45,chapter_time))
+	draw_rect(Rect2(0,0,960,820),Color(FOREST_DEEP,opacity))
+	var chapter := chapter_title(level)
+	var number := level.title.get_slice(".",0)
+	var heading := "CHAPTER "+number
+	var tint := Color(SUN,opacity)
+	var heading_width := font.get_string_size(heading,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x
+	label_at(Vector2((960-heading_width)/2,340),heading,17,Color(LEAF,opacity))
+	var title_width := font.get_string_size(chapter,HORIZONTAL_ALIGNMENT_LEFT,-1,46).x
+	label_at(Vector2((960-title_width)/2,410),chapter,46,tint)
+	draw_line(Vector2(410,444),Vector2(550,444),Color(BRANCH,opacity),2)
+	label_at(Vector2(350,500),"ENTER / CLICK TO CONTINUE",15,Color(LEAF,opacity))
 
 func draw_sky_backdrop() -> void:
 	var width := get_viewport_rect().size.x
@@ -479,6 +560,7 @@ func draw_board(n: int, active: bool) -> void:
 				draw_surface(cell,p)
 			else: draw_underground(cell,p,n)
 	if n==1 and active:
+		if level.cane_cells.size()==3: draw_walking_cane()
 		if level.ant_nest!=GameState.ABSENT: draw_ants()
 		draw_surface_dung()
 	label_at(right+Vector2(12,5),str(n+1),12,BRANCH if active else FOREST)
@@ -738,9 +820,12 @@ func draw_ending_butterfly() -> void:
 func draw_ending_hud() -> void:
 	draw_rect(Rect2(0,0,960,110),FOREST_DEEP)
 	draw_rect(Rect2(0,720,960,100),FOREST_DEEP)
-	label_at(Vector2(32,45),"SHIFT LIFE" if level.ending=="butterfly" else "SHIFT PLACE",25,BLOOM)
+	var chapter := "SHIFT TRACK" if level.id.begins_with("shift_track_") else "SHIFT PLACE"
+	if level.id.begins_with("shift_hands_"): chapter="SHIFT HANDS"
+	label_at(Vector2(32,45),"SHIFT LIFE" if level.ending=="butterfly" else chapter,25,BLOOM)
 	draw_level_selector()
 	var caption := "The fertile soil feeds a stem, a bud, then a flower."
+	if level.ending=="bloom" and staged_plant(): caption="The bud opens into a flower."
 	if level.ending=="butterfly":
 		if ending_time>=END_BLOOM_DONE: caption="The flower is fully open. A new life waits above."
 		if ending_time>=END_CANOPY: caption="Above the flower, the chrysalis begins to stir."
@@ -751,7 +836,7 @@ func draw_ending_hud() -> void:
 	label_at(Vector2(32,78),caption,16,CREAM)
 	label_at(Vector2(32,757),"From soil to flower. From caterpillar to butterfly." if level.ending=="butterfly" else "A little dung. A little flower.",17,BRANCH)
 	var controls := "Z: undo last move     R: restart this level     PAGE UP / DOWN: levels"
-	if level_complete and level_index()<LEVELS.size()-1: controls+="     ENTER: next level"
+	if level_complete and level_index()>=0 and level_index()<LEVELS.size()-1: controls="Next level...     ENTER: continue     Z: undo"
 	label_at(Vector2(32,790),controls,12,MUTED)
 
 func draw_sun_patch(p: Vector2) -> void:
@@ -794,11 +879,11 @@ func draw_sunbeams() -> void:
 func draw_surface(cell: Vector2i,p: Vector2) -> void:
 	var opened_gap := canopy_open(cell-level.sunlight_offset)
 	if opened_gap and cell!=level.target: draw_sun_patch(p)
-	if cell in level.resin_tiles: draw_resin_puddle(p)
+	if has_resin(cell): draw_resin_puddle(p)
 	if ground_linked_rock(cell): draw_linked_rock(iso(sliding_cell_position(cell,2),1),grid_scale())
 	elif cell==level.ant_cheese: draw_ant_cheese(p)
 	elif cell in state.mushrooms: draw_mushroom(p)
-	elif ground_obstacle(cell): rock(p)
+	elif ground_obstacle(cell) and cell not in level.cane_cells: rock(p)
 	if cell==level.target:
 		var soil_color := SOIL if state.fertilized else CLAY if state.seed==level.target else SOIL_DARK
 		diamond(p,soil_color*surface_light_tint(cell),BRANCH)
@@ -815,7 +900,39 @@ func draw_surface(cell: Vector2i,p: Vector2) -> void:
 			draw_beetle_in_amber(at)
 		else:
 			draw_beetle(at)
+	for rival in state.rivals:
+		if not state.rival_escape.is_empty() and state.rivals.find(rival)==state.rival_escape.index: continue
+		if rival.cell!=cell: continue
+		var at := iso(Vector2(rival.get("from",cell)).lerp(Vector2(cell),smoothstep(0.0,SLIDE_SECONDS,float(rival.get("age",SLIDE_SECONDS)))),1)
+		if rival.get("trapped",false): draw_beetle_in_amber(at,rival.facing)
+		else: draw_beetle(at,rival.facing,true)
 	if state.bloomed and cell==level.target and not staged_plant(): draw_flower(p)
+
+func draw_walking_cane() -> void:
+	var s := grid_scale()
+	var first := iso(Vector2(level.cane_cells[0]),1)
+	var last := iso(Vector2(level.cane_cells[2]),1)
+	var along := (last-first).normalized()
+	var across := along.orthogonal()
+	var origin := first-along*10*s-Vector2(0,3)*s
+	var tip := last+along*16*s-Vector2(0,3)*s
+	var points := PackedVector2Array()
+	# A rounded crook joins the shaft, all in the board's isometric plane.
+	for point: Vector2 in [Vector2(-2,10),Vector2(-10,9),Vector2(-15,3),Vector2(-15,-5),Vector2(-10,-12),Vector2(-2,-14),Vector2(7,-12),Vector2(13,-7),Vector2(14,0)]:
+		points.append((origin+(along*point.x+across*point.y)*s).round())
+	points.append(tip.round())
+	draw_polyline(points,SOIL_DARK,9*s)
+	draw_polyline(points,CLAY,6*s)
+	var highlight := PackedVector2Array()
+	for point in points: highlight.append(point-Vector2(0,2)*s)
+	draw_polyline(highlight,BRANCH,2*s)
+	for fraction in [0.32,0.57,0.78]:
+		var grain := points[-2].lerp(tip,fraction)
+		draw_line(grain-along*4*s,grain+along*3*s,SOIL, s)
+	# A worn ferrule distinguishes a human-made walking cane from a branch.
+	draw_line(tip-along*7*s,tip,SOIL_DARK,9*s)
+	draw_line(tip-along*6*s,tip,SLATE,6*s)
+	draw_line(tip-along*5*s-Vector2(0,2)*s,tip-Vector2(0,2)*s,BRANCH,s)
 
 func draw_mycelium(p: Vector2, light_tint: Color) -> void:
 	var s := grid_scale()
@@ -858,9 +975,9 @@ func draw_resin_puddle(p: Vector2) -> void:
 	draw_rect(Rect2(shape*Vector2(9,-4),Vector2(4,2)*s),Color(SUN,glint))
 	draw_rect(Rect2(shape*Vector2(5,3),Vector2(3,2)*s),SAND)
 
-func draw_beetle_in_amber(p: Vector2) -> void:
+func draw_beetle_in_amber(p: Vector2, rival_facing := Vector2i.ZERO) -> void:
 	var s := grid_scale()
-	var rise := smoothstep(0.0,AMBER_SET_SECONDS,state.resin_trap_age)
+	var rise := 1.0 if rival_facing!=Vector2i.ZERO else smoothstep(0.0,AMBER_SET_SECONDS,state.resin_trap_age)
 	var shape := Transform2D(Vector2(s,0),Vector2(0,s*rise),p.round())
 	var shell := PackedVector2Array([
 		Vector2(-23,2),Vector2(-20,-11),Vector2(-15,-23),Vector2(-5,-31),
@@ -868,7 +985,7 @@ func draw_beetle_in_amber(p: Vector2) -> void:
 		Vector2(-11,9)
 	])
 	draw_colored_polygon(shape*shell,Color(BLOOM,0.74))
-	draw_beetle(p)
+	draw_beetle(p,rival_facing,rival_facing!=Vector2i.ZERO)
 	draw_colored_polygon(shape*shell,Color(BLOOM,0.34))
 	shell.append(shell[0])
 	draw_polyline(shape*shell,SAND,2*s)
@@ -1368,8 +1485,8 @@ func draw_hud() -> void:
 	elif state.layer>=2:
 		context="Slide unpinned soil blocks to join the roots." if level.sliding_roots else "Follow the roots to the water source."
 		if level.shaft!=GameState.ABSENT: context+="  |  On LIFT, select a layer"
-		elif level.sliding_roots: context+="  |  Move the marked block to shift the rock above."
-	if state.resin_trap_age>=0.0:
+		elif level.sliding_roots and level.id==DEMO.id: context+="  |  Move the marked block to shift the rock above."
+	if state.resin_trap_age>=0.0 or state.rival_failed:
 		context="Z: undo the last move  |  R: restart"
 	label_at(Vector2(24,768),context,12,BRANCH)
 	var layer_keys := PackedStringArray()
@@ -1382,16 +1499,24 @@ func layer_button_width() -> float:
 
 func draw_level_selector() -> void:
 	var index := level_index()
-	var caption := "%d / %d  %s" % [index+1,LEVELS.size(),level.title] if index>=0 else level.title
-	label_at(Vector2(540,29),caption,12,CREAM)
+	label_at(Vector2(468,29),level.title,12,CREAM)
+	if home_requested.has_connections():
+		draw_rect(HOME_BUTTON,FOREST)
+		label_at(HOME_BUTTON.position+Vector2(17,18),"HOME",12,CREAM)
+	draw_rect(DEMO_BUTTON,FOREST)
+	var in_demo := level.id==DEMO.id
+	label_at(DEMO_BUTTON.position+Vector2(9 if in_demo else 20,18),"CHAPTERS" if in_demo else "DEMO",12,CREAM)
 	for i in range(2):
-		var enabled := index>0 if i==0 else index<LEVELS.size()-1
+		var enabled := index>0 if i==0 else index>=0 and index<LEVELS.size()-1
 		var p := Vector2(874+i*36,10)
 		draw_rect(Rect2(p,Vector2(28,27)),FOREST if enabled else SOIL_DARK)
 		label_at(p+Vector2(9,19),"<" if i==0 else ">",15,CREAM if enabled else MUTED)
 
 func handle_level_navigation(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_ESCAPE and home_requested.has_connections():
+			home_requested.emit()
+			return true
 		if event.keycode==KEY_PAGEUP:
 			change_level(-1)
 			return true
@@ -1399,6 +1524,12 @@ func handle_level_navigation(event: InputEvent) -> bool:
 			next_level()
 			return true
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if HOME_BUTTON.has_point(event.position) and home_requested.has_connections():
+			home_requested.emit()
+			return true
+		if DEMO_BUTTON.has_point(event.position):
+			load_level(FIRST_LEVEL if level.id==DEMO.id else DEMO)
+			return true
 		for i in range(2):
 			if Rect2(874+i*36,10,28,27).has_point(event.position):
 				change_level(-1 if i==0 else 1)
@@ -1444,7 +1575,115 @@ func surface_blocks_beetle(cell: Vector2i) -> bool:
 	return cell==state.seed or ground_obstacle(cell) or fruit_occupies(cell) or ant_occupies(cell)
 
 func ground_obstacle(cell: Vector2i) -> bool:
-	return cell==level.ant_cheese or cell in level.obstacles or cell in state.mushrooms or float(state.fallen_rocks.get(cell,-1.0))>=1.0 or ground_linked_rock(cell)
+	return rival_at(cell) or cell==level.ant_cheese or cell in level.obstacles or cell in state.mushrooms or float(state.fallen_rocks.get(cell,-1.0))>=1.0 or ground_linked_rock(cell)
+
+func rival_at(cell: Vector2i) -> bool:
+	for rival in state.rivals:
+		if rival.cell==cell: return true
+	return false
+
+func has_resin(cell: Vector2i) -> bool:
+	return cell in level.resin_tiles and cell not in state.cleared_resin
+
+func advance_rivals() -> void:
+	if state.resin_trap_age>=0.0 or not inside(state.ball): return
+	for rival in state.rivals:
+		if rival.get("trapped",false): continue
+		var ray: Vector2i=rival.cell+rival.facing
+		while inside(ray) and not ground_obstacle(ray) and not fruit_occupies(ray) and not ant_occupies(ray) and ray not in [state.seed,state.beetle]:
+			if ray==state.ball:
+				rival["from"]=rival.cell
+				rival.cell+=rival.facing
+				rival["age"]=0.0
+				rival["trapped"]=has_resin(rival.cell)
+				if rival.trapped:
+					state.message="The gray beetle is trapped in amber."
+				elif rival.cell==state.ball:
+					state.rival_failed=true
+					rival.cell=rival["from"]
+					start_rival_escape(state.rivals.find(rival))
+					state.message="The gray beetle stole the dung. Z: undo, R: restart."
+				break
+			ray+=rival.facing
+		if state.rival_failed: return
+
+func rival_escape_blocked(cell: Vector2i, thief: int) -> bool:
+	if cell in [state.beetle,state.seed] or has_resin(cell): return true
+	if cell in level.obstacles or cell in state.mushrooms or ground_linked_rock(cell): return true
+	if float(state.fallen_rocks.get(cell,-1.0))>=1.0 or fruit_occupies(cell) or ant_occupies(cell) or cell==level.ant_cheese: return true
+	for index in range(state.rivals.size()):
+		if index!=thief and state.rivals[index].cell==cell: return true
+	return false
+
+func start_rival_escape(thief: int) -> void:
+	# Search legal walking and pushing steps; neither the player nor scenery is moved.
+	var start := Vector4i(state.rivals[thief].cell.x,state.rivals[thief].cell.y,state.ball.x,state.ball.y)
+	var parents := {start:start}
+	var pending: Array[Vector4i]=[start]
+	var cursor := 0
+	var last := start
+	var exit_direction := Vector2i.ZERO
+	while cursor<pending.size() and exit_direction==Vector2i.ZERO:
+		var at: Vector4i=pending[cursor]
+		cursor+=1
+		var beetle := Vector2i(at.x,at.y)
+		var ball := Vector2i(at.z,at.w)
+		for direction in DIRECTIONS:
+			var next: Vector2i=beetle+direction
+			if not inside(next) or rival_escape_blocked(next,thief): continue
+			var pushed := ball
+			if next==ball:
+				pushed+=direction
+				if not inside(pushed):
+					last=at
+					exit_direction=direction
+					break
+				if rival_escape_blocked(pushed,thief): continue
+			var key := Vector4i(next.x,next.y,pushed.x,pushed.y)
+			if parents.has(key): continue
+			parents[key]=at
+			pending.append(key)
+	var route: Array[Vector4i]=[last]
+	while route[0]!=start: route.push_front(parents[route[0]])
+	if exit_direction!=Vector2i.ZERO:
+		for i in range(3):
+			last+=Vector4i(exit_direction.x,exit_direction.y,exit_direction.x,exit_direction.y)
+			route.append(last)
+	state.ball_rolled=true
+	state.rival_escape={"index":thief,"route":route,"age":0.0,"escaped":exit_direction!=Vector2i.ZERO,"done":false}
+
+func advance_rival_escape(delta: float) -> void:
+	if state.rival_escape.is_empty() or state.rival_escape.done: return
+	state.rival_escape.age+=delta
+	var duration: float=(state.rival_escape.route.size()-1)*RIVAL_ESCAPE_STEP_SECONDS
+	if not state.rival_escape.escaped: duration+=RIVAL_ESCAPE_WAIT_SECONDS
+	if state.rival_escape.age>=duration+RIVAL_ESCAPE_FADE_SECONDS:
+		state.rival_escape.done=true
+		state.rivals[state.rival_escape.index].cell=GameState.ABSENT
+		state.ball=GameState.ABSENT
+
+func draw_rival_escape() -> void:
+	var escape := state.rival_escape
+	if escape.is_empty() or escape.done: return
+	var route: Array=escape.route
+	var travel: float=escape.age/RIVAL_ESCAPE_STEP_SECONDS
+	var index := mini(floori(travel),route.size()-1)
+	var start: Vector4i=route[index]
+	var finish: Vector4i=route[mini(index+1,route.size()-1)]
+	var progress := smoothstep(0.0,1.0,clampf(travel-index,0.0,1.0))
+	var beetle := Vector2(start.x,start.y).lerp(Vector2(finish.x,finish.y),progress)
+	var ball := Vector2(start.z,start.w).lerp(Vector2(finish.z,finish.w),progress)
+	var direction := Vector2i(finish.x-start.x,finish.y-start.y)
+	var pushing := start.z!=finish.z or start.w!=finish.w or route.size()==1
+	var facing: Vector2i=-direction if pushing else direction
+	if direction==Vector2i.ZERO: facing=Vector2i(start.x-start.z,start.y-start.w)
+	var duration: float=(route.size()-1)*RIVAL_ESCAPE_STEP_SECONDS
+	if not escape.escaped: duration+=RIVAL_ESCAPE_WAIT_SECONDS
+	var opacity := 1.0-smoothstep(duration,duration+RIVAL_ESCAPE_FADE_SECONDS,float(escape.age))
+	# Keep the back legs against the ball instead of leaving a whole tile gap.
+	if pushing: beetle=ball+Vector2(facing)*0.65
+	draw_beetle_sprite(iso(beetle,1),facing,true,pushing,travel,opacity)
+	draw_dung(iso(ball,1),1.0,state.ball_spin+travel*3.4,1.0,opacity)
 
 func ground_linked_rock(cell: Vector2i) -> bool:
 	return state.pipes.get(Vector3i(cell.x,cell.y,2),{}).get("surface_rock",false)
@@ -1484,7 +1723,7 @@ func ant_path_to(food: Vector2i) -> Array[Vector2i]:
 	return []
 
 func actions_locked() -> bool:
-	return state.resin_trap_age>=0.0 or state.ant_shortfall or (state.fruit_remaining>0 and not fruit_ant_path().is_empty())
+	return state.resin_trap_age>=0.0 or state.rival_failed or state.ant_shortfall or (state.fruit_remaining>0 and not fruit_ant_path().is_empty())
 
 func fruit_left_for_path(path: Array[Vector2i]) -> int:
 	var required: int=level.initial_state.get("ant_sections",[]).size()
@@ -1603,10 +1842,10 @@ func undo_move() -> void:
 	var old_layer: int=state.layer
 	ending_time=-1.0
 	level_complete=false
+	completion_age=0.0
+	chapter_time=0.0
+	epilogue_age=0.0
 	state.restore(history.pop_back())
-	dung_absorb.stop()
-	if state.dung_delivery_age>=DUNG_ABSORB_AT:
-		dung_absorb.play(state.dung_delivery_age-DUNG_ABSORB_AT)
 	var restored_layer: int=state.layer
 	state.layer=old_layer
 	change_view(restored_layer,overview,true)
@@ -1654,7 +1893,7 @@ func move_actor(delta: Vector2i) -> void:
 				state.ball_push["ant_walk"]=walk
 				state.ball_push["ant_absorbed"]=absorbed
 		state.beetle=next
-		if next in level.resin_tiles:
+		if has_resin(next):
 			state.resin_trap_age=0.0
 			state.message="Trapped in amber. Undo or restart."
 	else:
@@ -1688,7 +1927,9 @@ func select_layer(next: int) -> void:
 	if rides_lift: finish_step()
 
 func draw_surface_dung() -> void:
-	if inside(state.ball):
+	if not state.rival_escape.is_empty():
+		draw_rival_escape()
+	elif inside(state.ball):
 		var p := iso(Vector2(state.ball),1)
 		var roundness := 1.0 if state.ball_rolled else 0.0
 		var angle := state.ball_spin
@@ -1706,6 +1947,8 @@ func ball_push_progress() -> float:
 	return smoothstep(shaping,shaping+DUNG_PUSH_SECONDS,float(state.ball_push.elapsed))
 
 func ground_motion_active() -> bool:
+	for rival in state.rivals:
+		if float(rival.get("age",SLIDE_SECONDS))<SLIDE_SECONDS: return true
 	return not state.ball_push.is_empty() or state.dung_delivery_age>=0
 
 func push_spin() -> float:
@@ -1730,6 +1973,11 @@ func advance_ball_push(delta: float) -> void:
 	state.ball_spin+=push_spin()
 	state.ball_rolled=true
 	state.ball_push.clear()
+	if has_resin(state.ball):
+		state.cleared_resin.append(state.ball)
+		state.message="The rolling dung clears the resin. This ground is safe now."
+	advance_rivals()
+	if state.rival_failed: return
 	if shifted_ants and state.fruit_remaining>0:
 		var path := fruit_ant_path()
 		if path.is_empty():
@@ -1756,6 +2004,7 @@ func deposit_dung() -> void:
 
 func finish_step() -> void:
 	state.moves+=1
+	if state.layer==1 and state.ball_push.is_empty(): advance_rivals()
 	recompute()
 	queue_redraw()
 
@@ -1786,8 +2035,9 @@ func recompute() -> void:
 	var rooted: bool=state.seed==level.target and state.root_growth>=1.0
 	state.wet=connected_roots(level.water_source) if level.has_mechanic("roots") else {}
 	state.seed_connected=connected_roots(level.root_outlet) if level.has_mechanic("roots") and rooted else {}
-	state.watered=rooted and state.wet.has(level.root_outlet)
+	state.watered=rooted and (level.water_available or state.wet.has(level.root_outlet))
 	LevelGoals.evaluate(level,state,ground_receives_light(level.target))
+	if state.rival_failed: state.goal_reached=false
 	if state.bloomed: state.message="A little flower, grown from the nutrients you delivered."
 
 func reset_garden() -> void:
@@ -1795,6 +2045,11 @@ func reset_garden() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if handle_level_navigation(event): return
+	if chapter_time>0:
+		if (event is InputEventKey and event.pressed and event.keycode in [KEY_ENTER,KEY_SPACE]) or (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT):
+			chapter_time=0.0
+		queue_redraw()
+		return
 	if ending_time>=0:
 		if event is InputEventKey and event.pressed and not event.echo:
 			if event.keycode==KEY_Z: undo_move()
@@ -1838,13 +2093,13 @@ func draw_linked_rock(p: Vector2, s: float) -> void:
 	rock(p,s)
 	draw_rect(Rect2(p+Vector2(-3,-8)*s,Vector2(6,2)*s),BRANCH)
 
-func draw_dung(p: Vector2, roundness: float, angle: float, size: float=1.0) -> void:
+func draw_dung(p: Vector2, roundness: float, angle: float, size: float=1.0, opacity: float=1.0) -> void:
 	var scale_factor := grid_scale()*size
 	var heap := PackedVector2Array([Vector2(-1,-32),Vector2(4,-28),Vector2(2,-24),Vector2(8,-22),Vector2(9,-17),Vector2(13,-14),Vector2(15,-8),Vector2(13,-2),Vector2(6,2),Vector2(-8,2),Vector2(-15,-2),Vector2(-15,-8),Vector2(-10,-13),Vector2(-9,-19),Vector2(-4,-23),Vector2(-5,-27)])
 	var ball := PackedVector2Array([Vector2(0,-25),Vector2(6,-24),Vector2(9,-22),Vector2(12,-19),Vector2(14,-15),Vector2(14,-10),Vector2(13,-6),Vector2(10,-2),Vector2(5,1),Vector2(-5,1),Vector2(-10,-2),Vector2(-13,-6),Vector2(-14,-10),Vector2(-14,-15),Vector2(-11,-20),Vector2(-7,-23)])
 	var silhouette := PackedVector2Array()
 	for i in range(heap.size()): silhouette.append(p+heap[i].lerp(ball[i],roundness)*scale_factor)
-	draw_colored_polygon(silhouette,SOIL_DARK)
+	draw_colored_polygon(silhouette,Color(SOIL_DARK,opacity))
 	if roundness<1.0:
 		var stripe := Color(CLAY,0.85*(1.0-roundness))
 		for i in range(3):
@@ -1859,7 +2114,7 @@ func draw_dung(p: Vector2, roundness: float, angle: float, size: float=1.0) -> v
 		for i in range(4):
 			var fleck := centre+Vector2(3+i*2,0).rotated(angle+1.7*i)*scale_factor
 			var color := CLAY if i==0 else SOIL.lerp(CLAY,0.5)
-			draw_rect(Rect2(fleck.round(),Vector2(4,2)*scale_factor),Color(color,roundness))
+			draw_rect(Rect2(fleck.round(),Vector2(4,2)*scale_factor),Color(color,roundness*opacity))
 
 func draw_dung_delivery() -> void:
 	var p := iso(Vector2(level.target),1)
@@ -1881,45 +2136,58 @@ func draw_dung_delivery() -> void:
 			var color := CLAY if i%3==0 else SOIL
 			draw_rect(Rect2(particle.round(),Vector2(3,2)*scale_factor),Color(color,opacity))
 
-func draw_beetle(p: Vector2) -> void:
+func draw_beetle(p: Vector2, rival_facing := Vector2i.ZERO, rival := false) -> void:
+	draw_beetle_sprite(p,rival_facing,rival)
+
+func draw_beetle_sprite(p: Vector2, rival_facing: Vector2i, rival: bool, rival_pushing := false, stride := 0.0, opacity := 1.0) -> void:
 	var s := grid_scale()
-	var facing := state.beetle_facing
+	var ink := SLATE.lerp(SOIL_DARK,0.38) if rival else FOREST_DEEP
+	var shell_color := SLATE.lerp(LEAF,0.34) if rival else SOIL_DARK
+	var shine := LEAF.lerp(SLATE,0.55) if rival else SLATE
+	ink.a=opacity
+	shell_color.a=opacity
+	shine.a=opacity
+	var facing := rival_facing if rival else state.beetle_facing
 	var forward := (iso(Vector2(facing),1)-iso(Vector2.ZERO,1)).normalized()*s
 	var across := forward.orthogonal()
 	var up := Vector2.UP*s
-	var pushing := not state.ball_push.is_empty()
+	var pushing := rival_pushing if rival else not state.ball_push.is_empty()
 	var body := p+up*5
 	var head := body+forward*9-up*(1.0 if pushing else 0.0)
 	var shell := body-forward*3+up*(5.0 if pushing else 1.0)
-	var step := sin(ball_push_progress()*TAU*2.0) if pushing else 0.0
+	var step := sin((stride if rival else ball_push_progress())*TAU*2.0) if pushing else 0.0
 	for side: int in [-1,1]:
 		var outward := across*side
 		var front_foot := body+forward*(6+step*side)+outward*7-up*3
 		var middle_foot := body-forward*(2+step*side)+outward*9-up*3
 		var rear_foot := shell-forward*7+outward*7-up*3
 		if pushing: rear_foot=p-forward*16+outward*3+up*11
-		draw_line(body+forward*5+outward*4,front_foot,FOREST_DEEP,3*s)
-		draw_line(body-forward*2+outward*6,middle_foot,FOREST_DEEP,3*s)
-		draw_line(shell-forward*8+outward*3,rear_foot,FOREST_DEEP,3*s)
+		draw_line(body+forward*5+outward*4,front_foot,ink,3*s)
+		draw_line(body-forward*2+outward*6,middle_foot,ink,3*s)
+		draw_line(shell-forward*8+outward*3,rear_foot,ink,3*s)
 		var antenna := head+forward*3+outward*3
-		draw_line(antenna,antenna+forward*3+outward*2,FOREST_DEEP,2*s)
+		draw_line(antenna,antenna+forward*3+outward*2,ink,2*s)
 	poly([
 		head-forward*5-across*3, head-forward*3-across*5, head+forward*2-across*5,
 		head+forward*5-across*3, head+forward*5+across*3, head+forward*2+across*5,
 		head-forward*3+across*5, head-forward*5+across*3,
-	],FOREST_DEEP)
+	],ink)
 	for side: int in [-1,1]:
 		var eye := head+forward*3+across*side*2+up
-		draw_rect(Rect2(eye.round(),Vector2(2,2)*s),CREAM)
+		draw_rect(Rect2(eye.round(),Vector2(2,2)*s),Color(CREAM,opacity))
 	poly([
 		shell-forward*11-across*3, shell-forward*8-across*7, shell-forward*3-across*9,
 		shell+forward*4-across*9, shell+forward*8-across*6, shell+forward*10-across*2,
 		shell+forward*10+across*2, shell+forward*8+across*6, shell+forward*4+across*9,
 		shell-forward*3+across*9, shell-forward*8+across*7, shell-forward*11+across*3,
-	],SOIL_DARK)
-	draw_line(shell-forward*8,shell+forward*8,FOREST_DEEP,s)
+	],shell_color)
+	draw_line(shell-forward*8,shell+forward*8,ink,s)
 	var upper_edge := -across if across.y>0 else across
-	draw_line(shell-forward*5+upper_edge*5,shell+forward*4+upper_edge*5,SLATE,3*s)
+	draw_line(shell-forward*5+upper_edge*5,shell+forward*4+upper_edge*5,shine,3*s)
+
+	if rival and not rival_pushing:
+		var tip := p+forward*22
+		draw_polyline(PackedVector2Array([tip-forward*4-across*3,tip,tip-forward*4+across*3]),Color(SUN,opacity),s)
 
 func draw_worm(p: Vector2) -> void:
 	for i in range(5):

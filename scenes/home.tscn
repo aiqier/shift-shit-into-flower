@@ -1,0 +1,139 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/home.gd" id="1_home"]
+[ext_resource type="Texture2D" path="res://assets/ui/title_cover.png" id="2_cover"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_button"]
+content_margin_left = 15.0
+content_margin_right = 15.0
+bg_color = Color(0.106, 0.263, 0.196, 1)
+border_width_left = 3
+border_color = Color(0.176, 0.416, 0.31, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hover"]
+content_margin_left = 15.0
+content_margin_right = 15.0
+bg_color = Color(0.176, 0.416, 0.31, 1)
+border_width_left = 3
+border_color = Color(0.6, 0.851, 0.549, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pressed"]
+content_margin_left = 15.0
+content_margin_right = 15.0
+bg_color = Color(0.137, 0.086, 0.051, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_focus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.969, 0.647, 1)
+
+[sub_resource type="Theme" id="Theme_home"]
+default_font_size = 16
+Button/colors/font_color = Color(0.89, 0.94, 0.83, 1)
+Button/colors/font_focus_color = Color(1, 0.969, 0.647, 1)
+Button/colors/font_hover_color = Color(1, 0.969, 0.647, 1)
+Button/styles/focus = SubResource("StyleBoxFlat_focus")
+Button/styles/hover = SubResource("StyleBoxFlat_hover")
+Button/styles/normal = SubResource("StyleBoxFlat_button")
+Button/styles/pressed = SubResource("StyleBoxFlat_pressed")
+
+[node name="Home" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_home")
+
+[node name="Menu" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = SubResource("Theme_home")
+
+[node name="Background" type="ColorRect" parent="Menu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.057, 0.129, 0.104, 1)
+
+[node name="Cover" type="TextureRect" parent="Menu"]
+texture_filter = 1
+layout_mode = 0
+offset_left = 388.0
+offset_top = 36.0
+offset_right = 949.0
+offset_bottom = 784.0
+mouse_filter = 2
+texture = ExtResource("2_cover")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 46.0
+offset_top = 122.0
+theme_override_colors/font_color = Color(1, 0.969, 0.647, 1)
+theme_override_constants/line_spacing = -16
+theme_override_font_sizes/font_size = 74
+text = "SHIFT
+SHIT"
+
+[node name="Subtitle" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 321.0
+theme_override_colors/font_color = Color(0.867, 0.631, 0.369, 1)
+text = "A LITTLE DUNG. A LITTLE FLOWER."
+
+[node name="SelectLabel" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 378.0
+theme_override_colors/font_color = Color(0.6, 0.851, 0.549, 1)
+theme_override_font_sizes/font_size = 14
+text = "SELECT A LEVEL"
+
+[node name="LevelScroll" type="ScrollContainer" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 411.0
+offset_right = 354.0
+offset_bottom = 649.0
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="LevelButtons" type="VBoxContainer" parent="Menu/LevelScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="DemoButton" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 673.0
+offset_right = 354.0
+offset_bottom = 725.0
+text = "THREE-LAYER DEMO"
+alignment = 0
+
+[node name="Controls" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 752.0
+theme_override_colors/font_color = Color(0.322, 0.718, 0.533, 1)
+theme_override_font_sizes/font_size = 13
+text = "↑ / ↓  SELECT     ENTER  PLAY"

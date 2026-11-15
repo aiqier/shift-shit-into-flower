@@ -1,0 +1,67 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/level_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "shift_life_together"
+title = "4.3 SHIFT LIFE / INTO FLOWER"
+active_layers = Array[int]([0, 1, 2])
+start_layer = 1
+mechanics = PackedStringArray("push", "roots", "canopy")
+target = Vector2i(3, 1)
+worm_layers = Array[int]([2])
+sliding_roots = true
+root_region = Rect2i(2, 2, 3, 3)
+obstacles = Array[Vector2i]([Vector2i(6, 5), Vector2i(7, 5)])
+ant_nest = Vector2i(1, 0)
+ant_cheese = Vector2i(2, 4)
+fruit_pieces = 4
+fruit_in_canopy = true
+eat_limit = 4
+sunlight_offset = Vector2i(1, 0)
+canopy_mounts = {Vector2i(2, 2): Vector2(-0.75, 2), Vector2i(5, 1): Vector2(5, -0.65)}
+canopy_rocks = Array[Vector2i]([Vector2i(4, 0)])
+canopy_nodes = {
+Vector2i(2, 3): "leaf",
+Vector2i(2, 1): "leaf", Vector2i(3, 1): "leaf",
+Vector2i(4, 1): "leaf", Vector2i(5, 1): "leaf", Vector2i(4, 2): "leaf",
+Vector2i(2, 2): "leaf", Vector2i(3, 2): "leaf",
+Vector2i(3, 0): "branch", Vector2i(4, 0): "branch"
+}
+canopy_edges = [
+[Vector2i(2, 3), Vector2i(2, 2)],
+[Vector2i(2, 1), Vector2i(3, 1)],
+[Vector2i(3, 1), Vector2i(4, 1)],
+[Vector2i(4, 1), Vector2i(5, 1)],
+[Vector2i(3, 1), Vector2i(3, 2)],
+[Vector2i(2, 1), Vector2i(2, 2)],
+[Vector2i(2, 2), Vector2i(3, 2)],
+[Vector2i(3, 2), Vector2i(4, 2)],
+[Vector2i(3, 1), Vector2i(3, 0)],
+[Vector2i(3, 0), Vector2i(4, 0)]
+]
+initial_pipes = {
+Vector3i(2, 2, 2): {"ports": [1, 2]},
+Vector3i(3, 2, 2): {"ports": [0, 1]},
+Vector3i(4, 2, 2): {"ports": [2, 3]},
+Vector3i(2, 3, 2): {"ports": [1, 3]},
+Vector3i(3, 3, 2): {"ports": []},
+Vector3i(2, 4, 2): {"ports": [0, 3]},
+Vector3i(3, 4, 2): {"ports": [0, 3]},
+Vector3i(4, 4, 2): {"ports": []},
+Vector3i(5, 4, 2): {"ports": [0]},
+Vector3i(3, 1, 2): {"ports": [2]}
+}
+water_source = Vector3i(5, 4, 2)
+root_outlet = Vector3i(3, 1, 2)
+initial_state = {
+"beetle": Vector2i(0, 3), "ball": Vector2i(1, 3),
+"ant_sections": [Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 2), Vector2i(1, 1)],
+"seed": Vector2i(-9, -9), "worm": Vector2i(4, 3), "worm_layer": 2,
+"caterpillar": Vector2i(2, 3), "facing": Vector2i(0, -1)
+}
+plant_requirements = PackedStringArray("seed", "water", "light", "dung")
+goal_requirements = PackedStringArray("bloom", "pupa")
+ending = "butterfly"
+intro = "Leaves release fruit and light. Ants reveal the seed. Roots carry water. Dung brings the flower."

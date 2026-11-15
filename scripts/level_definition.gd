@@ -17,12 +17,16 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var shaft: Vector2i = ABSENT
 @export var worm_layers: Array[int] = []
 @export var obstacles: Array[Vector2i] = []
+## Ordered obstacle cells covered by one wooden walking cane.
+@export var cane_cells: Array[Vector2i] = []
 @export var resin_tiles: Array[Vector2i] = []
 @export var mycelium_tiles: Array[Vector2i] = []
 @export var ant_nest: Vector2i = ABSENT
 @export var ant_cheese: Vector2i = ABSENT
 @export var fruit_pieces: int = 0
 @export var fruit_in_canopy := false
+## Water already present at the plant, for chapters without underground roots.
+@export var water_available := false
 @export var eat_limit: int = 0
 @export var seed_anchor: Vector2i = ABSENT
 @export var canopy_nodes: Dictionary = {}
@@ -64,6 +68,15 @@ func validate() -> PackedStringArray:
 	if not _inside(target) or target in obstacles: errors.append("Plant target must be an unblocked board cell.")
 	for cell in obstacles:
 		if not _inside(cell): errors.append("Obstacle is outside the board: %s" % cell)
+	if not cane_cells.is_empty():
+		if cane_cells.size()!=3:
+			errors.append("The walking cane must cover three obstacle cells.")
+		else:
+			var direction := cane_cells[1]-cane_cells[0]
+			if direction not in DIRECTIONS or cane_cells[2]-cane_cells[1]!=direction:
+				errors.append("Walking cane cells must form a straight connected row.")
+		for cell in cane_cells:
+			if cell not in obstacles: errors.append("Walking cane cells must remain solid obstacles.")
 	for mechanic in mechanics:
 		if mechanic not in MECHANICS: errors.append("Unknown mechanic: "+mechanic)
 	if has_mechanic("push") and 1 not in active_layers:
@@ -91,6 +104,15 @@ func validate() -> PackedStringArray:
 	for cell in resin_tiles:
 		if not has_mechanic("push") or not _inside(cell) or resin_tiles.count(cell)>1 or cell in obstacles or cell in sections or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 			errors.append("A resin trap must occupy a free surface cell: %s" % cell)
+	var rival_cells: Array[Vector2i]=[]
+	for rival in initial_state.get("rivals",[]):
+		if not rival is Dictionary:
+			errors.append("A rival must define a cell and facing.")
+			continue
+		var cell: Variant=rival.get("cell",ABSENT)
+		if not has_mechanic("push") or not _inside(cell) or cell in rival_cells or cell in obstacles or cell in sections or cell in resin_tiles or cell in [target,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")] or rival.get("facing") not in DIRECTIONS:
+			errors.append("A rival must start on free ground with a cardinal facing.")
+		if _inside(cell): rival_cells.append(cell)
 	for cell in mycelium_tiles:
 		if not has_mechanic("push") or not _inside(cell) or mycelium_tiles.count(cell)>1 or cell in obstacles or cell in sections or cell in resin_tiles or cell in canopy_rocks or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 			errors.append("A mycelium trap must occupy a free surface cell: %s" % cell)

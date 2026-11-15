@@ -1,0 +1,21 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/level_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "art_study"
+title = "0 / ART STUDY"
+active_layers = Array[int]([1])
+start_layer = 1
+mechanics = PackedStringArray("push")
+target = Vector2i(4, 2)
+obstacles = Array[Vector2i]([Vector2i(3, 3), Vector2i(5, 3)])
+initial_state = {
+"beetle": Vector2i(1, 4), "ball": Vector2i(2, 4),
+"seed": Vector2i(4, 2), "root_growth": 1.0, "plant_growth": 2.0
+}
+plant_requirements = PackedStringArray("dung")
+goal_requirements = PackedStringArray("bloom")
+ending = "bloom"
+intro = "Push the dung to the flower bud."

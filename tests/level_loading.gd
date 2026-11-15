@@ -1,6 +1,7 @@
 extends SceneTree
 
 const BASIC = preload("res://levels/first_push.tres")
+const DETOUR = preload("res://levels/shift_place_detour.tres")
 const DEMO = preload("res://levels/demo.tres")
 var w: Node2D
 var failures := 0
@@ -11,15 +12,17 @@ func check(value: bool, description: String) -> void:
 		printerr("FAIL: "+description)
 
 func press(keycode: Key) -> void:
+	if w.chapter_time>0: w._process(w.CHAPTER_SECONDS)
 	var event := InputEventKey.new()
 	event.keycode=keycode
 	event.pressed=true
 	w._unhandled_input(event)
 
 func solve_basic() -> void:
-	# Walk behind the ball before pushing it north onto the seedling.
-	for direction in [Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i.UP]:
-		check(w.can_move(direction),"Basic level has a legal six-step solution")
+	# Roll sideways, change pushing side twice, and clear resin before the flower.
+	for key in "QQDEEQQAQQAADDEEQEDDQAADDEEE":
+		var direction: Vector2i=w.DIRECTIONS["QEAD".find(key)]
+		check(w.can_move(direction),"The introductory route stays safe around resin")
 		w.move_actor(direction)
 		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
 
@@ -28,8 +31,10 @@ func _initialize() -> void:
 	root.add_child(w)
 	await process_frame
 	w.set_process(false)
-	check(BASIC.validate().is_empty() and DEMO.validate().is_empty(),"Both shipped level resources validate")
+	check(BASIC.validate().is_empty() and DETOUR.validate().is_empty() and DEMO.validate().is_empty(),"All shipped level resources validate")
+	check(w.level.id==BASIC.id,"The main scene opens on Shift Place 1.1")
 	check_basic_level()
+	check_detour_level()
 	check_load_isolation()
 	check_relocated_target()
 	check_root_layout()
@@ -44,7 +49,7 @@ func check_basic_level() -> void:
 	var initial: Dictionary=w.state.capture()
 	check(w.state.layer==1 and w.level.active_layers==[1],"Basic level exposes only the surface")
 	check(w.state.pipes.is_empty(),"Inactive mechanics have no live networks")
-	check(w.state.seed==w.level.target and w.state.root_growth==1,"Basic level starts with a seedling")
+	check(w.state.seed==w.level.target and w.state.root_growth==1 and w.state.plant_growth==2,"Basic level starts with an established bud ready for dung")
 	check(not w.state.goal_reached and not w.state.pupated,"Basic level begins unsolved without a pupa")
 	w.change_view(0,false)
 	check(w.state.layer==1,"Direct view changes reject disabled layers")
@@ -56,6 +61,7 @@ func check_basic_level() -> void:
 	press(KEY_F)
 	check(w.state.eaten.is_empty() and w.state.moves==0,"Absent creatures cannot act")
 	solve_basic()
+	check(w.state.cleared_resin==[Vector2i(4,3)] and not w.has_resin(Vector2i(4,3)),"Rolling dung clears the resin at the flower entrance")
 	check(not w.state.goal_reached and w.state.dung_delivery_age==0,"The goal waits for the dung delivery")
 	w._process(w.DUNG_DELIVERY_SECONDS)
 	check(w.state.fertilized and w.state.bloomed and w.state.goal_reached,"Dung alone completes the basic objective")
@@ -66,11 +72,54 @@ func check_basic_level() -> void:
 	w.undo_move()
 	check(not w.state.goal_reached and not w.state.fertilized and w.ending_time<0 and not w.level_complete,"Undo exits basic completion and restores unsolved state")
 	check(w.state.ball==Vector2i(4,3) and w.state.beetle==Vector2i(4,4),"Undo restores the final push")
+	w.undo_move()
+	check(w.has_resin(Vector2i(4,3)) and w.state.ball==Vector2i(4,4),"Undo restores resin removed by the previous push")
+	w.move_actor(Vector2i.UP)
+	w.advance_ball_push(w.DUNG_PUSH_SECONDS)
+	check(not w.has_resin(Vector2i(4,3)) and w.can_move(Vector2i.UP),"The cleared tile can be entered safely on the next push")
 	w.reset_garden()
 	check(w.level.id==BASIC.id and w.state.capture()==initial,"Restart reloads this level's exact initial state")
 	check(w.history.is_empty() and w.ending_time<0 and not w.level_complete,"Restart clears history and presentation")
-	w.next_level()
-	check(w.level.id==DEMO.id,"Next level loads the next configured resource")
+	solve_basic()
+	w._process(w.DUNG_DELIVERY_SECONDS)
+	w._process(w.END_BLOOM_DONE+0.65)
+	press(KEY_ENTER)
+	check(w.level.id==DETOUR.id,"Finishing 1.1 advances to 1.2")
+
+func check_detour_level() -> void:
+	check(w.level.active_layers==[1] and w.state.plant_growth==2,"The detour has one layer and starts with a bud")
+	for key in "QQDEEQQAADAQQA":
+		var direction: Vector2i=w.DIRECTIONS["QEAD".find(key)]
+		check(w.can_move(direction),"The upper approach is open for the player to try")
+		press([KEY_Q,KEY_E,KEY_A,KEY_D]["QEAD".find(key)])
+		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+		w._process(w.SLIDE_SECONDS)
+	check(w.state.rival_failed,"The upper gray beetle steals dung brought along the open upper approach")
+	w.reset_garden()
+	for i in range(2):
+		press(KEY_Q)
+		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+	check(w.state.ball==Vector2i(3,3) and not w.can_move(Vector2i.LEFT),"The gray guard blocks the path to the bud")
+	w.reset_garden()
+	for key in "AQEEDEQQQEQQADDDEDAADAQQQQ":
+		press([KEY_Q,KEY_E,KEY_A,KEY_D]["QEAD".find(key)])
+		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
+		if w.state.dung_delivery_age<0: w._process(w.SLIDE_SECONDS)
+	check(w.state.moves==26 and w.state.dung_delivery_age==0 and w.state.rivals[0].trapped,"The guard must be lured into resin before delivering dung")
+	w._process(w.DUNG_DELIVERY_SECONDS)
+	w._process(w.END_BLOOM_DONE+0.65)
+	check(w.state.bloomed and w.level_complete,"The detour finishes with a bloom")
+	press(KEY_ENTER)
+	check(w.level.id=="shift_place_resin","1.2 advances to the new 1.3 challenge")
+	check(w.next_level() and w.level.id=="shift_track_clear","1.3 leads to Shift Track")
+	var click := InputEventMouseButton.new()
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=true
+	click.position=w.DEMO_BUTTON.get_center()
+	w._unhandled_input(click)
+	check(w.level.id==DEMO.id and w.level.active_layers==[0,1,2],"The Demo button opens the original three-layer layout")
+	w._unhandled_input(click)
+	check(w.level.id==BASIC.id and w.state.moves==0,"The Chapters button returns to the first level")
 
 func check_load_isolation() -> void:
 	load_shortcut_fixture()
@@ -133,7 +182,7 @@ func check_relocated_target() -> void:
 	w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
 	w._process(w.DUNG_DELIVERY_SECONDS)
 	check(w.state.goal_reached and w.state.fertilized,"Delivery follows the configured target")
-	check(BASIC.target==Vector2i(4,2) and BASIC.initial_state.ball==Vector2i(2,4),"Editing another level does not mutate the shipped resource")
+	check(BASIC.target==Vector2i(4,2) and BASIC.initial_state.ball==Vector2i(3,6),"Editing another level does not mutate the shipped resource")
 
 func check_root_layout() -> void:
 	var definition=DEMO.duplicate(true)
