@@ -92,6 +92,14 @@ theme_override_font_sizes/font_size = 74
 text = "SHIFT
 SHIT"
 
+[node name="PixelArtButton" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 58.0
+offset_right = 292.0
+offset_bottom = 102.0
+text = "1 / ART STUDY"
+
 [node name="Subtitle" type="Label" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
@@ -105,35 +113,76 @@ offset_left = 50.0
 offset_top = 378.0
 theme_override_colors/font_color = Color(0.6, 0.851, 0.549, 1)
 theme_override_font_sizes/font_size = 14
-text = "SELECT A LEVEL"
+text = "SELECT A CHAPTER"
 
-[node name="LevelScroll" type="ScrollContainer" parent="Menu"]
+[node name="ChapterButtons" type="HBoxContainer" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
 offset_top = 411.0
 offset_right = 354.0
-offset_bottom = 649.0
-follow_focus = true
-horizontal_scroll_mode = 0
+offset_bottom = 455.0
+theme_override_constants/separation = 8
 
-[node name="LevelButtons" type="VBoxContainer" parent="Menu/LevelScroll"]
-layout_mode = 2
-size_flags_horizontal = 3
+[node name="ChapterLabel" type="Label" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 468.0
+theme_override_colors/font_color = Color(0.6, 0.851, 0.549, 1)
+theme_override_font_sizes/font_size = 14
+text = "SHIFT PLACE"
+
+[node name="LevelButtons" type="VBoxContainer" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 497.0
+offset_right = 354.0
+offset_bottom = 673.0
 theme_override_constants/separation = 10
+
+[node name="ArtButton" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 699.0
+offset_right = 198.0
+offset_bottom = 743.0
+text = "0 / ART STUDY"
 
 [node name="DemoButton" type="Button" parent="Menu"]
 layout_mode = 0
-offset_left = 50.0
-offset_top = 673.0
+offset_left = 208.0
+offset_top = 699.0
 offset_right = 354.0
-offset_bottom = 725.0
-text = "THREE-LAYER DEMO"
-alignment = 0
+offset_bottom = 743.0
+text = "DEMO"
+
+[node name="EditorButton" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 50.0
+offset_top = 752.0
+offset_right = 146.0
+offset_bottom = 790.0
+text = "F 地面"
+
+[node name="B1EditorButton" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 154.0
+offset_top = 752.0
+offset_right = 250.0
+offset_bottom = 790.0
+text = "B1 地底"
+
+[node name="T1EditorButton" type="Button" parent="Menu"]
+layout_mode = 0
+offset_left = 258.0
+offset_top = 752.0
+offset_right = 354.0
+offset_bottom = 790.0
+text = "T1 天空"
 
 [node name="Controls" type="Label" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 752.0
+offset_top = 799.0
 theme_override_colors/font_color = Color(0.322, 0.718, 0.533, 1)
 theme_override_font_sizes/font_size = 13
 text = "↑ / ↓  SELECT     ENTER  PLAY"

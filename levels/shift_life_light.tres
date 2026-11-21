@@ -22,10 +22,10 @@ canopy_edges = [
 ]
 initial_state = {
 "beetle": Vector2i(3, 4), "ball": Vector2i(3, 3),
-"seed": Vector2i(3, 1), "root_growth": 1.0, "plant_growth": 1.0,
+"seed": Vector2i(3, 1), "root_growth": 1.0,
 "caterpillar": Vector2i(1, 2), "facing": Vector2i(0, -1)
 }
 plant_requirements = PackedStringArray("seed", "light", "dung")
 goal_requirements = PackedStringArray("bloom", "pupa")
 ending = "butterfly"
-intro = "The sprout has water. Eat a path through the leaves to let sunlight reach it."
+intro = "The red seed has water. Let sunlight reach it, wait for leaves, then deliver dung."

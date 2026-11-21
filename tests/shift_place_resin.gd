@@ -33,6 +33,6 @@ func _initialize() -> void:
 	world._process(world.END_BLOOM_DONE+0.65)
 	check(world.state.bloomed and world.level_complete,"1.3 completes with a bloom")
 	world._process(world.NEXT_LEVEL_SECONDS)
-	check(world.level.id=="shift_track_clear" and world.chapter_time>0,"1.3 automatically leads to the Shift Track title")
+	check(world.level.id=="shift_track_passage" and world.chapter_time>0,"1.3 automatically leads to the Shift Track title")
 	print("Shift Place 1.3: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)

@@ -65,7 +65,7 @@ func check_basic_level() -> void:
 	check(not w.state.goal_reached and w.state.dung_delivery_age==0,"The goal waits for the dung delivery")
 	w._process(w.DUNG_DELIVERY_SECONDS)
 	check(w.state.fertilized and w.state.bloomed and w.state.goal_reached,"Dung alone completes the basic objective")
-	check(not w.state.watered and not w.state.pupated,"Completion does not fake unrelated mechanics")
+	check(w.state.watered and not w.state.pupated,"The basic level supplies water without involving the canopy")
 	check(w.ending_time==0 and w.state.layer==1,"Basic completion starts its own bloom presentation")
 	w._process(w.END_BLOOM_DONE+0.65)
 	check(w.level_complete and w.flower_progress()==1 and w.state.layer==1,"Basic completion finishes without a canopy sequence")
@@ -89,6 +89,7 @@ func check_basic_level() -> void:
 func check_detour_level() -> void:
 	check(w.level.active_layers==[1] and w.state.plant_growth==2,"The detour has one layer and starts with a bud")
 	for key in "QQDEEQQAADAQQA":
+		if w.state.rival_failed: break
 		var direction: Vector2i=w.DIRECTIONS["QEAD".find(key)]
 		check(w.can_move(direction),"The upper approach is open for the player to try")
 		press([KEY_Q,KEY_E,KEY_A,KEY_D]["QEAD".find(key)])
@@ -111,7 +112,7 @@ func check_detour_level() -> void:
 	check(w.state.bloomed and w.level_complete,"The detour finishes with a bloom")
 	press(KEY_ENTER)
 	check(w.level.id=="shift_place_resin","1.2 advances to the new 1.3 challenge")
-	check(w.next_level() and w.level.id=="shift_track_clear","1.3 leads to Shift Track")
+	check(w.next_level() and w.level.id=="shift_track_passage","1.3 leads to Shift Track")
 	var click := InputEventMouseButton.new()
 	click.button_index=MOUSE_BUTTON_LEFT
 	click.pressed=true
@@ -290,12 +291,17 @@ func check_ant_routes() -> void:
 	check(w.state.fruit_remaining==remaining-1 and w.state.ball==Vector2i(4,2),"Each trip removes one fruit piece while the dung stays in place")
 	w.advance_ant(w.ANT_CUT_SECONDS)
 	w.advance_ant((path.size()-1)*w.ANT_CARRY_SECONDS)
-	check(w.state.ant_shortfall and w.state.ant_retreat==path and w.state.ant_sections.size()==2,"The short crew leaves after taking its share")
+	check(w.state.fruit_remaining==remaining-2 and w.state.ant_retreat.is_empty() and w.state.ant_sections.size()==4,"A short connected crew keeps working instead of leaving fruit behind")
+	for i in range(remaining-2):
+		w.advance_ant(w.ANT_CUT_SECONDS)
+		w.advance_ant((path.size()-1)*w.ANT_CARRY_SECONDS)
+	check(w.state.fruit_remaining==0 and w.state.ant_retreat==path and w.state.ant_sections.size()==2,"The short crew finishes all fruit and only its participating groups leave")
 	w.advance_ant(w.ANT_WALK_SECONDS*path.size())
-	check(w.state.ant_retreat.is_empty() and w.state.fruit_remaining==2 and not w.inside(w.state.seed),"After the crew goes home the leftover fruit causes a loss")
-	check(not w.can_move(Vector2i.DOWN),"The failed attempt waits for undo or restart")
+	w.advance_seed_reveal(w.SEED_REVEAL_SECONDS)
+	check(w.state.ant_retreat.is_empty() and w.state.seed==w.level.target,"The crew disappears after returning home and leaves the seed")
+	check(not w.actions_locked(),"A shorter working trail does not cause failure")
 	w.undo_move()
-	check(not w.state.ant_shortfall and w.state.fruit_remaining==remaining and w.state.ant_sections==shifted and w.fruit_ant_path().is_empty(),"Undo restores the fruit, the departed ants and the gap")
+	check(w.state.fruit_remaining==remaining and w.state.ant_sections==shifted and w.fruit_ant_path().is_empty(),"Undo restores the fruit, the departed ants and the gap")
 	w.state.ant_sections.assign([Vector2i(3,3),Vector2i(3,2),Vector2i(4,2),Vector2i(5,2)])
 	check(w.fruit_ant_path()==path,"Groups extending sideways past the fruit contact are excluded")
 

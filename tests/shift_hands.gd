@@ -19,22 +19,58 @@ func _initialize() -> void:
 	world.load_level(load("res://levels/shift_hands_water.tres"))
 	check(not world.state.watered and world.staged_plant(),"3.1 starts with roots awaiting water")
 	var before: Dictionary=world.state.capture()
-	slide_keys("QE")
-	check(world.state.watered,"Two slides connect 3.1 water")
+	var active_count := 0
+	var block_origins: Dictionary={}
+	for y in [3,4]:
+		for x in [2,3,4]:
+			var key := Vector3i(x,y,2)
+			check(world.state.pipes.has(key) and not world.state.pipes[key].get("fixed",false),"D3-D5 and E3-E5 must all be movable root blocks")
+			check(not world.state.wet.has(key),"All six active roots start disconnected from the water")
+			block_origins[Vector2i(x,y)]=Vector2i(x,y)
+			active_count+=1
+	check(active_count==6 and world.state.worm==Vector2i(4,2),"Six active blocks use C5 as the initial empty space")
+	var moved: Dictionary={}
+	world.select_layer(2)
+	world.advance_view(world.SHIFT_SECONDS)
+	for key in "AQAQEDADEQAQEDD":
+		var direction: Vector2i=world.DIRECTIONS["QEAD".find(key)]
+		var from: Vector2i=world.state.worm+direction
+		moved[block_origins[from]]=true
+		block_origins[world.state.worm]=block_origins[from]
+		block_origins.erase(from)
+		slide_keys(key)
+		check(not world.state.watered,"The scrambled layout must remain disconnected until the last slide")
+	check(moved.size()==6,"Every one of the six original blocks participates in the rearrangement")
+	slide_keys("E")
+	check(world.state.watered,"The six-block rearrangement connects 3.1 water")
 	check(world.state.ball==before.ball and world.state.beetle==before.beetle,"Sliding roots leaves surface objects in place")
 	world.undo_move()
 	check(not world.state.watered,"Undo disconnects water")
 	slide_keys("E")
 	world.select_layer(1)
 	world.advance_view(world.SHIFT_SECONDS)
-	world._process(world.PLANT_STAGE_SECONDS*2)
+	world._process(world.SEED_HEARTBEAT_SECONDS+world.PLANT_STAGE_SECONDS*2)
 	check(world.state.plant_growth==2 and not world.state.bloomed,"Water and available sunlight grow leaves and a bud")
 	step(Vector2i.UP)
 	step(Vector2i.UP)
 	world._process(world.DUNG_DELIVERY_SECONDS)
 	world._process(world.END_BLOOM_DONE+0.65)
 	check(world.level_complete,"3.1 finishes with fertilizer and a bloom")
-	check(world.next_level() and world.level.id=="shift_hands_together","3.1 advances to 3.2")
+	check(world.next_level() and world.level.id=="shift_hands_together","3.1 advances to the reordered 3.2")
+	check(world.next_level() and world.level.id=="shift_hands_fruit","3.2 advances to the reordered 3.3")
+	check(world.state.beetle==Vector2i(0,3) and world.state.beetle_facing==Vector2i.RIGHT and world.state.ball==Vector2i(1,2),"3.3 uses D1 for the player and C2 for dung")
+	check(world.level.target==Vector2i(4,2) and world.level.ant_nest==Vector2i(2,3) and world.level.ant_cheese==Vector2i(2,6),"3.3 matches the supplied C5 apple, D3 nest and G3 cheese")
+	check(world.state.ant_sections==[Vector2i(2,4),Vector2i(2,5)] and world.level.watch_cells==[Vector2i(7,2),Vector2i(7,3),Vector2i(7,4)] and world.level.obstacles==world.level.watch_cells,"3.3 keeps the supplied ants and adds the requested watch at C8-D8-E8")
+	var original_b1=load("res://levels/shift_hands_together.tres")
+	check(world.level.root_region==Rect2i(3,3,4,4) and world.level.root_empty_cells==2,"3.3 has the larger board and two empty cells")
+	var joined := 0
+	for pipe in world.state.pipes.values():
+		if pipe.get("group","")=="large_root": joined+=1
+	check(joined==4,"3.3 has one four-cell linked root block")
+	check(Vector2i(world.level.root_outlet.x,world.level.root_outlet.y)==world.level.target and not world.level.water_available,"The root outlet lies below the apple and must receive underground water")
+	slide_keys("QQEQADEDAQQQEEEDDDAAAQQQEEEDDDAAAQQQEEEDADA")
+	check(world.state.wet.has(world.level.root_outlet) and not world.state.watered,"3.3 roots connect while waiting for the apple seed")
+	check(world.load_level(original_b1),"Load 3.2 to check its unchanged solution")
 	# Prepare the roots first, then verify that fruit still prevents watering.
 	slide_keys("QEDAAQQEEDA")
 	check(world.state.wet.has(world.level.root_outlet) and not world.state.watered,"Joined roots wait for the seed inside the fruit")
@@ -60,7 +96,7 @@ func _initialize() -> void:
 	world._process(world.ROOT_GROWTH_SECONDS)
 	world._process(world.ANT_WALK_SECONDS*path.size())
 	check(world.state.seed==world.level.target and world.state.watered,"The revealed seed roots into the prepared water network")
-	world._process(world.PLANT_STAGE_SECONDS*2)
+	world._process(world.SEED_HEARTBEAT_SECONDS+world.PLANT_STAGE_SECONDS*2)
 	check(world.state.plant_growth==2 and not world.state.bloomed,"A watered seed grows before fertilizer blooms it")
 	walk_to(Vector2i(5,2))
 	step(Vector2i.LEFT)

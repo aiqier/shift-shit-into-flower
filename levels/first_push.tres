@@ -19,6 +19,7 @@ initial_state = {
 "seed": Vector2i(4, 2),
 "worm": Vector2i(-9, -9)
 }
+water_available = true
 plant_requirements = PackedStringArray("dung")
 goal_requirements = PackedStringArray("bloom")
 intro = "Push the dung forward. Watch the resin when walking around to change direction."

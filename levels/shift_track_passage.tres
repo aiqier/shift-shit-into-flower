@@ -1,0 +1,25 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/level_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "shift_track_passage"
+title = "2.1 SHIFT TRACK / MAKE WAY"
+active_layers = Array[int]([1])
+start_layer = 1
+mechanics = PackedStringArray("push")
+target = Vector2i(6, 6)
+obstacles = Array[Vector2i]([Vector2i(7, 3), Vector2i(5, 6)])
+ant_nest = Vector2i(3, 6)
+ant_cheese = Vector2i(4, 1)
+initial_state = {
+"beetle": Vector2i(1, 5), "beetle_facing": Vector2i(0, -1), "ball": Vector2i(1, 2),
+"ant_sections": [Vector2i(3, 5), Vector2i(3, 4), Vector2i(2, 4), Vector2i(2, 3), Vector2i(2, 2), Vector2i(3, 2), Vector2i(4, 2)],
+"seed": Vector2i(6, 6), "root_growth": 1.0, "plant_growth": 2.0
+}
+water_available = true
+plant_requirements = PackedStringArray("dung")
+goal_requirements = PackedStringArray("bloom")
+ending = "bloom"
+intro = "The ants block the passage. Use the dung ball to push them aside."

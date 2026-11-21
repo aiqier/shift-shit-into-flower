@@ -16,12 +16,12 @@ root_region = Rect2i(2, 2, 3, 3)
 initial_pipes = {
 Vector3i(2, 2, 2): {"ports": [2, 3], "fixed": true},
 Vector3i(3, 2, 2): {"ports": [0, 1], "fixed": true},
-Vector3i(4, 2, 2): {"ports": []},
-Vector3i(2, 3, 2): {"ports": [1, 2], "fixed": true},
-Vector3i(3, 3, 2): {"ports": [0, 3]},
-Vector3i(4, 3, 2): {"ports": []},
-Vector3i(2, 4, 2): {"ports": [1, 3], "fixed": true},
-Vector3i(3, 4, 2): {"ports": [0, 3]},
+Vector3i(2, 3, 2): {"ports": [0, 1]},
+Vector3i(3, 3, 2): {"ports": [1, 3]},
+Vector3i(4, 3, 2): {"ports": [0, 2]},
+Vector3i(2, 4, 2): {"ports": [2, 3]},
+Vector3i(3, 4, 2): {"ports": [1, 3]},
+Vector3i(4, 4, 2): {"ports": [1, 2]},
 Vector3i(5, 4, 2): {"ports": [0]},
 Vector3i(3, 1, 2): {"ports": [2]}
 }
@@ -30,7 +30,7 @@ root_outlet = Vector3i(3, 1, 2)
 initial_state = {
 "beetle": Vector2i(3, 4), "ball": Vector2i(3, 3),
 "seed": Vector2i(3, 1), "root_growth": 1.0,
-"worm": Vector2i(4, 4), "worm_layer": 2
+"worm": Vector2i(4, 2), "worm_layer": 2
 }
 plant_requirements = PackedStringArray("seed", "water", "dung")
 goal_requirements = PackedStringArray("bloom")

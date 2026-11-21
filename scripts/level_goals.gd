@@ -12,7 +12,7 @@ static func facts(definition, state, has_light: bool) -> Dictionary:
 	}
 
 static func evaluate(definition, state, has_light: bool) -> void:
-	state.bloomed = _all_required(definition.plant_requirements, facts(definition, state, has_light))
+	state.bloomed = not state.fertilizer_burned and state.seed==definition.target and state.watered and has_light and state.plant_growth>=2.0 and state.fertilized and _all_required(definition.plant_requirements, facts(definition, state, has_light))
 	state.goal_reached = _all_required(definition.goal_requirements, facts(definition, state, has_light))
 
 static func _all_required(required: PackedStringArray, conditions: Dictionary) -> bool:

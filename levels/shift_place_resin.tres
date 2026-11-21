@@ -32,6 +32,7 @@ initial_state = {
 "root_growth": 1.0,
 "seed": Vector2i(6, 1)
 }
+water_available = true
 plant_requirements = PackedStringArray("dung")
 goal_requirements = PackedStringArray("bloom")
 intro = "Watch where the gray beetles face. Some resin is worth keeping."

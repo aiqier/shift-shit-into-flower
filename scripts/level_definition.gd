@@ -19,9 +19,15 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var obstacles: Array[Vector2i] = []
 ## Ordered obstacle cells covered by one wooden walking cane.
 @export var cane_cells: Array[Vector2i] = []
+## Ordered obstacle cells covered by one antique door key.
+@export var key_cells: Array[Vector2i] = []
+## Three cells occupied by an antique pocket watch and its chain.
+@export var watch_cells: Array[Vector2i] = []
 @export var resin_tiles: Array[Vector2i] = []
 @export var mycelium_tiles: Array[Vector2i] = []
 @export var ant_nest: Vector2i = ABSENT
+## Visible B1 tunnel from the surface nest to a deeper burrow.
+@export var ant_burrow: Array[Vector2i] = []
 @export var ant_cheese: Vector2i = ABSENT
 @export var fruit_pieces: int = 0
 @export var fruit_in_canopy := false
@@ -37,6 +43,7 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 ## Ground-cell offset from a canopy opening. Zero points straight down.
 @export var sunlight_offset: Vector2i = Vector2i.ZERO
 @export var sliding_roots: bool = false
+@export var root_empty_cells: int = 1
 @export var root_region: Rect2i = Rect2i(2,2,3,3)
 @export var initial_pipes: Dictionary = {}
 @export var root_links: Dictionary = {}
@@ -77,6 +84,22 @@ func validate() -> PackedStringArray:
 				errors.append("Walking cane cells must form a straight connected row.")
 		for cell in cane_cells:
 			if cell not in obstacles: errors.append("Walking cane cells must remain solid obstacles.")
+	if not key_cells.is_empty():
+		if key_cells.size()!=2 or key_cells[1]-key_cells[0] not in DIRECTIONS:
+			errors.append("The antique key must cover two adjacent obstacle cells.")
+		for cell in key_cells:
+			if cell not in obstacles or cell in cane_cells:
+				errors.append("Key cells must be solid obstacles without another prop.")
+	if not watch_cells.is_empty():
+		if watch_cells.size()!=3:
+			errors.append("The pocket watch and chain must occupy three cells.")
+		else:
+			var direction := watch_cells[1]-watch_cells[0]
+			if direction not in DIRECTIONS or watch_cells[2]-watch_cells[1]!=direction:
+				errors.append("Pocket watch cells must form a straight connected row.")
+		for cell in watch_cells:
+			if cell not in obstacles or cell in cane_cells or cell in key_cells:
+				errors.append("Pocket watch cells must be solid without another prop.")
 	for mechanic in mechanics:
 		if mechanic not in MECHANICS: errors.append("Unknown mechanic: "+mechanic)
 	if has_mechanic("push") and 1 not in active_layers:
@@ -119,7 +142,7 @@ func validate() -> PackedStringArray:
 	if has_mechanic("canopy"):
 		if 0 not in active_layers: errors.append("Canopy mechanics require the canopy layer.")
 		if eat_limit<1: errors.append("Canopy bite limit must be positive.")
-		if canopy_mounts.is_empty(): errors.append("Canopy needs a fixed branch support.")
+		# A canopy without an anchor is an unstable layout, not invalid data.
 		if canopy_nodes.get(initial_state.get("caterpillar",ABSENT))!="leaf":
 			errors.append("Caterpillar must start on a canopy leaf.")
 		if initial_state.get("facing",Vector2i.ZERO) not in DIRECTIONS:
@@ -171,6 +194,21 @@ func validate() -> PackedStringArray:
 				errors.append("A surface rock needs a sliding block directly below the surface.")
 			if cell in obstacles or cell in sections or cell in resin_tiles or cell in mycelium_tiles or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 				errors.append("A linked surface rock overlaps another surface feature: %s" % cell)
+	var groups: Dictionary={}
+	for key in initial_pipes:
+		var group: String=initial_pipes[key].get("group","")
+		if group.is_empty(): continue
+		if not groups.has(group): groups[group]=[]
+		groups[group].append(key)
+		if initial_pipes[key].get("fixed",false) or initial_pipes[key].get("surface_rock",false) or not root_region.has_point(Vector2i(key.x,key.y)):
+			errors.append("Linked root blocks must be movable underground cells.")
+	for group in groups:
+		var cells: Array=groups[group]
+		var anchor: Vector3i=cells[0]
+		for key in cells: anchor=Vector3i(mini(anchor.x,key.x),mini(anchor.y,key.y),anchor.z)
+		if cells.size()!=4: errors.append("A linked root block must contain four cells.")
+		for offset in [Vector3i.ZERO,Vector3i(1,0,0),Vector3i(0,1,0),Vector3i(1,1,0)]:
+			if anchor+offset not in cells: errors.append("Linked root cells must form one 2x2 block.")
 	for key in root_links:
 		var peer: Variant = root_links[key]
 		if not initial_pipes.has(key) or not initial_pipes.has(peer):
@@ -192,12 +230,15 @@ func validate() -> PackedStringArray:
 			var empty := start if depth==initial_state.get("worm_layer",-1) and start!=shaft else entry
 			if initial_pipes.has(Vector3i(shaft.x,shaft.y,depth)):
 				errors.append("The lift cannot contain a soil block or root.")
+			var empty_count := 0
 			for x in range(root_region.position.x,root_region.end.x):
 				for y in range(root_region.position.y,root_region.end.y):
 					var cell := Vector2i(x,y)
 					if not _inside(cell): errors.append("Sliding region must fit the board.")
-					if initial_pipes.has(Vector3i(x,y,depth)) == (cell==empty):
-						errors.append("Each sliding floor requires one empty cell at the worm or entrance.")
+					if not initial_pipes.has(Vector3i(x,y,depth)): empty_count+=1
+					elif cell==empty: errors.append("The worm or entrance must occupy an empty cell.")
+			if empty_count!=root_empty_cells or root_empty_cells<1:
+				errors.append("Sliding floor empty-cell count must match its configuration.")
 		var fixed_roots := root_links.keys()+[water_source,root_outlet]
 		for key in fixed_roots:
 			if _root_cell(key) and key.z in worm_layers and root_region.has_point(Vector2i(key.x,key.y)):

@@ -10,7 +10,7 @@ var resin_trap_age := -1.0
 var cleared_resin: Array[Vector2i] = []
 var rivals: Array[Dictionary] = []
 var rival_failed := false
-var rival_escape: Dictionary = {}
+var rival_theft: Dictionary = {}
 var mushrooms: Array[Vector2i] = []
 var ball := ABSENT
 var ball_rolled := false
@@ -21,7 +21,6 @@ var ant_walk: Dictionary = {}
 var ant_retreat: Array[Vector2i] = []
 var ant_retreat_phases: Array[float] = []
 var ant_retreat_age := 0.0
-var ant_shortfall := false
 var fruit_remaining := 0
 var fruit_fall := 1.0
 var seed_reveal_age := -1.0
@@ -32,6 +31,7 @@ var seed := ABSENT
 var seed_fall := -1.0
 var root_growth := 0.0
 var plant_growth := 0.0
+var seed_water_age := 0.0
 var worm := ABSENT
 var worm_layer := -1
 var caterpillar := ABSENT
@@ -43,6 +43,7 @@ var fallen_rocks: Dictionary = {}
 var pupated := false
 var pupa_age := 0.0
 var fertilized := false
+var fertilizer_burned := false
 var watered := false
 var bloomed := false
 var goal_reached := false
@@ -57,8 +58,13 @@ static func from_level(definition) -> RefCounted:
 	state.restore(definition.initial_state)
 	state.pipes = definition.initial_pipes.duplicate(true)
 	if state.seed != definition.target:
+		state.root_growth=0.0
+		state.plant_growth=0.0
 		state.fruit_remaining = definition.fruit_pieces
 		if definition.fruit_in_canopy and state.fruit_remaining>0: state.fruit_fall=-1.0
+	elif not definition.has_mechanic("roots") and not definition.has_mechanic("canopy"):
+		state.root_growth=1.0
+		state.plant_growth=2.0
 	state.layer = definition.start_layer
 	state.message = definition.intro
 	return state
