@@ -1,26 +1,46 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/home.gd" id="1_home"]
-[ext_resource type="Texture2D" path="res://assets/ui/title_cover.png" id="2_cover"]
+[ext_resource type="PackedScene" path="res://scenes/framed_poster.tscn" id="2_cover"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_button"]
+[ext_resource type="Texture2D" path="res://assets/ui/woodland_floor.png" id="3_floor"]
+[ext_resource type="Texture2D" path="res://assets/ui/menu_plank.png" id="4_plank"]
+
+[ext_resource type="Font" path="res://assets/ui/fonts/reading.tres" id="5_reading"]
+[ext_resource type="Font" path="res://assets/ui/fonts/heading.tres" id="6_heading"]
+
+[sub_resource type="StyleBoxTexture" id="Wood_button"]
+texture = ExtResource("4_plank")
+texture_margin_left = 10.0
+texture_margin_right = 10.0
+texture_margin_top = 4.0
+texture_margin_bottom = 4.0
+axis_stretch_horizontal = 1
 content_margin_left = 15.0
 content_margin_right = 15.0
-bg_color = Color(0.106, 0.263, 0.196, 1)
-border_width_left = 3
-border_color = Color(0.176, 0.416, 0.31, 1)
+modulate_color = Color(0.82, 0.78, 0.72, 1)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hover"]
+[sub_resource type="StyleBoxTexture" id="Wood_hover"]
+texture = ExtResource("4_plank")
+texture_margin_left = 10.0
+texture_margin_right = 10.0
+texture_margin_top = 4.0
+texture_margin_bottom = 4.0
+axis_stretch_horizontal = 1
 content_margin_left = 15.0
 content_margin_right = 15.0
-bg_color = Color(0.176, 0.416, 0.31, 1)
-border_width_left = 3
-border_color = Color(0.6, 0.851, 0.549, 1)
+modulate_color = Color(1, 1, 0.95, 1)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pressed"]
+[sub_resource type="StyleBoxTexture" id="Wood_pressed"]
+texture = ExtResource("4_plank")
+texture_margin_left = 10.0
+texture_margin_right = 10.0
+texture_margin_top = 4.0
+texture_margin_bottom = 4.0
+axis_stretch_horizontal = 1
 content_margin_left = 15.0
 content_margin_right = 15.0
-bg_color = Color(0.137, 0.086, 0.051, 1)
+modulate_color = Color(0.7, 0.79, 0.57, 1)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_focus"]
 draw_center = false
@@ -31,14 +51,16 @@ border_width_bottom = 2
 border_color = Color(1, 0.969, 0.647, 1)
 
 [sub_resource type="Theme" id="Theme_home"]
+default_font = ExtResource("5_reading")
 default_font_size = 16
 Button/colors/font_color = Color(0.89, 0.94, 0.83, 1)
 Button/colors/font_focus_color = Color(1, 0.969, 0.647, 1)
 Button/colors/font_hover_color = Color(1, 0.969, 0.647, 1)
 Button/styles/focus = SubResource("StyleBoxFlat_focus")
-Button/styles/hover = SubResource("StyleBoxFlat_hover")
-Button/styles/normal = SubResource("StyleBoxFlat_button")
-Button/styles/pressed = SubResource("StyleBoxFlat_pressed")
+Button/styles/hover_pressed = SubResource("Wood_pressed")
+Button/styles/hover = SubResource("Wood_hover")
+Button/styles/normal = SubResource("Wood_button")
+Button/styles/pressed = SubResource("Wood_pressed")
 
 [node name="Home" type="Control"]
 layout_mode = 3
@@ -70,22 +92,29 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0.057, 0.129, 0.104, 1)
 
-[node name="Cover" type="TextureRect" parent="Menu"]
-texture_filter = 1
-layout_mode = 0
-offset_left = 388.0
-offset_top = 36.0
-offset_right = 949.0
-offset_bottom = 784.0
+[node name="WoodlandFloor" type="TextureRect" parent="Menu/Background"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
-texture = ExtResource("2_cover")
+texture = ExtResource("3_floor")
 expand_mode = 1
-stretch_mode = 5
+stretch_mode = 0
+
+[node name="Cover" parent="Menu" instance=ExtResource("2_cover")]
+layout_mode = 0
+offset_left = 399.0
+offset_top = 62.0
+offset_right = 915.0
+offset_bottom = 750.0
 
 [node name="Title" type="Label" parent="Menu"]
+theme_override_fonts/font = ExtResource("6_heading")
 layout_mode = 0
 offset_left = 46.0
-offset_top = 122.0
+offset_top = 110.0
 theme_override_colors/font_color = Color(1, 0.969, 0.647, 1)
 theme_override_constants/line_spacing = -16
 theme_override_font_sizes/font_size = 74
@@ -95,94 +124,95 @@ SHIT"
 [node name="PixelArtButton" type="Button" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 58.0
+offset_top = 52.0
 offset_right = 292.0
-offset_bottom = 102.0
+offset_bottom = 96.0
 text = "1 / ART STUDY"
 
 [node name="Subtitle" type="Label" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 321.0
+offset_top = 300.0
 theme_override_colors/font_color = Color(0.867, 0.631, 0.369, 1)
 text = "A LITTLE DUNG. A LITTLE FLOWER."
 
 [node name="SelectLabel" type="Label" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 378.0
-theme_override_colors/font_color = Color(0.6, 0.851, 0.549, 1)
+offset_top = 350.0
+theme_override_colors/font_color = Color(0.82, 0.86, 0.62, 1)
 theme_override_font_sizes/font_size = 14
 text = "SELECT A CHAPTER"
 
 [node name="ChapterButtons" type="HBoxContainer" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 411.0
+offset_top = 380.0
 offset_right = 354.0
-offset_bottom = 455.0
+offset_bottom = 424.0
 theme_override_constants/separation = 8
 
 [node name="ChapterLabel" type="Label" parent="Menu"]
+theme_override_fonts/font = ExtResource("6_heading")
 layout_mode = 0
 offset_left = 50.0
-offset_top = 468.0
-theme_override_colors/font_color = Color(0.6, 0.851, 0.549, 1)
+offset_top = 438.0
+theme_override_colors/font_color = Color(0.82, 0.86, 0.62, 1)
 theme_override_font_sizes/font_size = 14
 text = "SHIFT PLACE"
 
 [node name="LevelButtons" type="VBoxContainer" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 497.0
+offset_top = 466.0
 offset_right = 354.0
-offset_bottom = 673.0
+offset_bottom = 642.0
 theme_override_constants/separation = 10
 
 [node name="ArtButton" type="Button" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 699.0
+offset_top = 654.0
 offset_right = 198.0
-offset_bottom = 743.0
+offset_bottom = 698.0
 text = "0 / ART STUDY"
 
 [node name="DemoButton" type="Button" parent="Menu"]
 layout_mode = 0
 offset_left = 208.0
-offset_top = 699.0
+offset_top = 654.0
 offset_right = 354.0
-offset_bottom = 743.0
+offset_bottom = 698.0
 text = "DEMO"
 
 [node name="EditorButton" type="Button" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
-offset_top = 752.0
+offset_top = 706.0
 offset_right = 146.0
-offset_bottom = 790.0
+offset_bottom = 744.0
 text = "F 地面"
 
 [node name="B1EditorButton" type="Button" parent="Menu"]
 layout_mode = 0
 offset_left = 154.0
-offset_top = 752.0
+offset_top = 706.0
 offset_right = 250.0
-offset_bottom = 790.0
+offset_bottom = 744.0
 text = "B1 地底"
 
 [node name="T1EditorButton" type="Button" parent="Menu"]
 layout_mode = 0
 offset_left = 258.0
-offset_top = 752.0
+offset_top = 706.0
 offset_right = 354.0
-offset_bottom = 790.0
+offset_bottom = 744.0
 text = "T1 天空"
 
 [node name="Controls" type="Label" parent="Menu"]
 layout_mode = 0
-offset_left = 50.0
-offset_top = 799.0
-theme_override_colors/font_color = Color(0.322, 0.718, 0.533, 1)
+offset_left = 82.0
+offset_top = 753.0
+theme_override_colors/font_color = Color(0.82, 0.76, 0.61, 1)
 theme_override_font_sizes/font_size = 13
 text = "↑ / ↓  SELECT     ENTER  PLAY"

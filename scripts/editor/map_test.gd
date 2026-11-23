@@ -3,10 +3,6 @@ extends "res://scripts/world.gd"
 const BACK := Rect2(718,10,218,30)
 var test_has_target := false
 
-func _ready() -> void:
-	grass_tiles=load("res://assets/terrain/grass_tiles.png")
-	super._ready()
-
 func load_level(definition: Resource) -> bool:
 	if not super.load_level(definition): return false
 	if not test_has_target:

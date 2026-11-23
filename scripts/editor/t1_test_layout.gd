@@ -3,7 +3,7 @@ extends RefCounted
 const Definition=preload("res://scripts/level_definition.gd")
 const Table=preload("res://scripts/editor/map_table.gd")
 
-static func build(items: Array, bites: int) -> Dictionary:
+static func build(items: Array, run_limit: int) -> Dictionary:
 	var result := {"level":null,"fruit_cells":[],"errors":PackedStringArray()}
 	var definition=Definition.new()
 	definition.id="t1_editor_test"
@@ -11,7 +11,7 @@ static func build(items: Array, bites: int) -> Dictionary:
 	definition.active_layers.assign([0,1])
 	definition.start_layer=0
 	definition.mechanics=PackedStringArray(["canopy"])
-	definition.eat_limit=clampi(bites,1,8)
+	definition.eat_limit=clampi(run_limit,1,8)
 	definition.plant_requirements=PackedStringArray(["dung"])
 	definition.goal_requirements=PackedStringArray(["pupa"])
 	var ports := {}
@@ -20,13 +20,9 @@ static func build(items: Array, bites: int) -> Dictionary:
 		var cell: Vector2i=item.cell
 		if Table.CANOPY_PORTS.has(item.kind):
 			definition.canopy_nodes[cell]="branch" if item.kind=="branch" else "leaf"
-			var facing: Vector2i=item.get("facing",Vector2i.RIGHT)
-			var turns: int=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP].find(facing)
 			ports[cell]=[]
-			for port in Table.CANOPY_PORTS[item.kind]:
-				var direction: Vector2i=Table.DIRECTIONS[port]
-				for i in range(maxi(0,turns)): direction=Vector2i(-direction.y,direction.x)
-				ports[cell].append(direction)
+			for port in Table.ports_for(item): ports[cell].append(Table.DIRECTIONS[port])
+			if item.has("mount_offset"): definition.canopy_mounts[cell]=Vector2(cell)+item.mount_offset
 		elif item.kind=="caterpillar": actors.append(item)
 		elif item.kind=="fruit": result.fruit_cells.append(cell)
 		elif item.kind=="rock": definition.canopy_rocks.append(cell)

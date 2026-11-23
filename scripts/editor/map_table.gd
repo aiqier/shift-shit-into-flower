@@ -11,6 +11,16 @@ const CANOPY_PORTS := {
 	"leaf_t":[0,1,3], "leaf_cross":[0,1,2,3], "branch":[0,3]
 }
 
+static func ports_for(item: Dictionary) -> Array:
+	var base: Array=item.get("ports", ROOT_PORTS.get(item.kind,CANOPY_PORTS.get(item.kind,[])))
+	var turns: int=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP].find(item.get("facing",Vector2i.RIGHT))
+	var result := []
+	for port in base:
+		var direction: Vector2i=DIRECTIONS[port]
+		for i in range(turns): direction=Vector2i(-direction.y,direction.x)
+		result.append(DIRECTIONS.find(direction))
+	return result
+
 static func build(layer: String,items: Array,names: Dictionary) -> String:
 	var cells := {}
 	for item in items:
@@ -20,12 +30,8 @@ static func build(layer: String,items: Array,names: Dictionary) -> String:
 			var index := DIRECTIONS.find(facing)
 			if index>=0: text+="（朝"+KEYS[index]+"）"
 		elif ROOT_PORTS.has(item.kind) or CANOPY_PORTS.has(item.kind):
-			var turns: int=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP].find(facing)
 			var ports := PackedStringArray()
-			for port in ROOT_PORTS.get(item.kind,CANOPY_PORTS.get(item.kind,[])):
-				var direction: Vector2i=DIRECTIONS[port]
-				for i in range(maxi(0,turns)): direction=Vector2i(-direction.y,direction.x)
-				ports.append(KEYS[DIRECTIONS.find(direction)])
+			for port in ports_for(item): ports.append(KEYS[port])
 			text+="（"+"、".join(ports)+"）"
 		cells[item.cell]=(str(cells[item.cell])+" + " if cells.has(item.cell) else "")+text
 	var lines := PackedStringArray([

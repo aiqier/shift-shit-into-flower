@@ -11,9 +11,6 @@ var ground_art: Texture2D
 func _ready() -> void:
 	level=ART_LEVEL
 	super._ready()
-	var serif := SystemFont.new()
-	serif.font_names=PackedStringArray(["Baskerville","Georgia","Times New Roman"])
-	font=serif
 	if ResourceLoader.exists("res://assets/art_study/ground.png"):
 		ground_art=load("res://assets/art_study/ground.png")
 
@@ -22,7 +19,7 @@ func target_origin(_n: int) -> Vector2:
 
 func move_actor(direction: Vector2i) -> void:
 	super.move_actor(direction)
-	if not state.ball_push.is_empty(): state.beetle_facing=direction
+	if not state.ball_push.is_empty(): state.beetle_facing=state.ball-state.ball_push.from
 
 func _draw() -> void:
 	draw_rect(Rect2(0,0,960,820),PAPER)
@@ -32,7 +29,6 @@ func _draw() -> void:
 	draw_set_transform_matrix(board_transform())
 	for tree in [Vector2(205,260),Vector2(718,245),Vector2(430,250)]: draw_tree(tree)
 	draw_board(1,true)
-	if ending_time<0: draw_preview()
 	draw_set_transform(Vector2.ZERO)
 	if ending_time>=0: draw_ending_hud()
 	else: draw_hud()
@@ -78,10 +74,16 @@ func draw_board(_n: int, _active: bool) -> void:
 		for x in range(8):
 			var y := depth-x
 			if y<0 or y>=8: continue
-			var cell := Vector2i(x,y)
-			var at := iso(Vector2(cell),1)
+			var at := iso(Vector2(x,y),1)
 			var corners := PackedVector2Array([at-Vector2(0,18),at+Vector2(36,0),at+Vector2(0,18),at-Vector2(36,0),at-Vector2(0,18)])
 			draw_polyline(corners,Color(PAPER,0.42),0.65,true)
+	if ending_time<0: draw_preview()
+	for depth in range(15):
+		for x in range(8):
+			var y := depth-x
+			if y<0 or y>=8: continue
+			var cell := Vector2i(x,y)
+			var at := iso(Vector2(cell),1)
 			if cell in level.obstacles: rock(at)
 			if cell==level.target: draw_plant(at)
 			if cell==state.beetle: draw_beetle(beetle_push_position(at))
@@ -93,7 +95,7 @@ func rock(at: Vector2, s: float=1.0) -> void:
 	for i in range(7): draw_line(at+Vector2(-10+i*3,-19)*s,at+Vector2(-17+i*3,-3)*s,Color(INK,0.7),0.65,true)
 	draw_polyline(shape*PackedVector2Array([Vector2(-10,-24),Vector2(-2,-14),Vector2(6,5)]),INK,0.8,true)
 
-func draw_dung(p: Vector2, roundness: float, angle: float, size: float=1.0, _opacity: float=1.0) -> void:
+func draw_dung(p: Vector2, roundness: float, angle: float, size: float=1.0, _opacity: float=1.0, _rolling := false) -> void:
 	var s := grid_scale()*size
 	var centre := p-Vector2(0,15)*s
 	var radii := Vector2(17,17)*s
@@ -155,7 +157,7 @@ func draw_preview() -> void:
 func draw_hud() -> void:
 	draw_rect(Rect2(18,16,924,76),PAPER)
 	draw_rect(Rect2(18,16,924,76),INK,false,2)
-	label_at(Vector2(38,49),"SHIFT SHIT",27,INK)
+	label_at(Vector2(38,49),"SHIFT SHIT",27,INK,HEADING_FONT)
 	label_at(Vector2(39,74),"0  /  ART STUDY",15,INK)
 	if home_requested.has_connections():
 		draw_rect(ART_HOME,INK,false,1)

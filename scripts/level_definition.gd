@@ -23,6 +23,8 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var key_cells: Array[Vector2i] = []
 ## Three cells occupied by an antique pocket watch and its chain.
 @export var watch_cells: Array[Vector2i] = []
+## Extra dung rolled away by the first rival before play starts.
+@export var opening_dung := ABSENT
 @export var resin_tiles: Array[Vector2i] = []
 @export var mycelium_tiles: Array[Vector2i] = []
 @export var ant_nest: Vector2i = ABSENT
@@ -33,6 +35,7 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var fruit_in_canopy := false
 ## Water already present at the plant, for chapters without underground roots.
 @export var water_available := false
+## Number of completed straight runs until pupation.
 @export var eat_limit: int = 0
 @export var seed_anchor: Vector2i = ABSENT
 @export var canopy_nodes: Dictionary = {}
@@ -136,12 +139,26 @@ func validate() -> PackedStringArray:
 		if not has_mechanic("push") or not _inside(cell) or cell in rival_cells or cell in obstacles or cell in sections or cell in resin_tiles or cell in [target,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")] or rival.get("facing") not in DIRECTIONS:
 			errors.append("A rival must start on free ground with a cardinal facing.")
 		if _inside(cell): rival_cells.append(cell)
+	if opening_dung != ABSENT:
+		if not _inside(opening_dung) or rival_cells.is_empty():
+			errors.append("The opening dung needs a rival and a cell on the board.")
+		else:
+			var direction := (opening_dung-rival_cells[0]).sign()
+			if direction not in DIRECTIONS:
+				errors.append("The opening dung must lie on the same row or column as the rival.")
+			else:
+				var cell := rival_cells[0]+direction
+				while _inside(cell):
+					if cell in obstacles or cell in resin_tiles or cell in sections or cell in rival_cells or cell in [initial_state.get("beetle"),initial_state.get("ball"),target,ant_cheese,ant_nest]:
+						errors.append("The opening rival needs a clear path to the board edge.")
+						break
+					cell+=direction
 	for cell in mycelium_tiles:
 		if not has_mechanic("push") or not _inside(cell) or mycelium_tiles.count(cell)>1 or cell in obstacles or cell in sections or cell in resin_tiles or cell in canopy_rocks or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 			errors.append("A mycelium trap must occupy a free surface cell: %s" % cell)
 	if has_mechanic("canopy"):
 		if 0 not in active_layers: errors.append("Canopy mechanics require the canopy layer.")
-		if eat_limit<1: errors.append("Canopy bite limit must be positive.")
+		if eat_limit<1: errors.append("Canopy run limit must be positive.")
 		# A canopy without an anchor is an unstable layout, not invalid data.
 		if canopy_nodes.get(initial_state.get("caterpillar",ABSENT))!="leaf":
 			errors.append("Caterpillar must start on a canopy leaf.")

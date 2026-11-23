@@ -82,7 +82,7 @@ func _initialize() -> void:
 		world.load_level(load("res://levels/shift_life_%s.tres" % name))
 		check(world.state.fruit_fall<0 and world.state.seed==world.GameState.ABSENT,"Fruit starts on its canopy support")
 		var first_run := 2 if name=="together" else 1
-		eat_path(first_run,2)
+		eat_path(first_run,3)
 		check(world.state.fruit_fall==0,"Removing the fruit support starts its fall")
 		world._process(world.FRUIT_FALL_SECONDS)
 		check(world.state.fruit_fall==1,"Fruit settles on the ground before ants can collect it")

@@ -13,6 +13,8 @@ const WorldView = preload("res://scripts/world.gd")
 @onready var art_button: Button = $Menu/ArtButton
 var active_world: Node
 var selected_button: Button
+const MENU_SLIDE_SECONDS := 0.75
+var menu_slide: Tween
 var opening: Node2D
 
 func _ready() -> void:
@@ -43,21 +45,55 @@ func _ready() -> void:
 	select_chapter(3)
 	menu.hide()
 	opening=load("res://scripts/opening.gd").new()
-	opening.finished.connect(finish_opening)
+	opening.finished.connect(func(): finish_opening(opening.elapsed >= opening.POSTER_READY_AT))
 	add_child(opening)
 
-func finish_opening() -> void:
+func finish_opening(slide_from_poster := false) -> void:
 	if not is_instance_valid(opening): return
+	var poster_rect: Rect2 = opening.POSTER_RECT
+	var poster_background: Color = opening.BG
 	opening.hide()
 	opening.process_mode=Node.PROCESS_MODE_DISABLED
 	opening.queue_free()
 	opening=null
 	if active_world==null:
 		menu.show()
-		for entry in level_buttons.get_children():
-			if entry.visible:
-				entry.grab_focus()
-				break
+		if slide_from_poster:
+			slide_into_menu(poster_rect,poster_background)
+		else:
+			focus_first_level()
+
+func slide_into_menu(poster_rect: Rect2, poster_background: Color) -> void:
+	var cover: TextureRect = $Menu/Cover
+	var background: ColorRect = $Menu/Background
+	var destination := cover.get_rect()
+	var menu_color := background.color
+	menu.process_mode = Node.PROCESS_MODE_DISABLED
+	menu_slide = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	cover.position = poster_rect.position
+	cover.size = poster_rect.size
+	background.color = poster_background
+	var woodland_floor: TextureRect = background.get_node("WoodlandFloor")
+	woodland_floor.modulate.a = 0.0
+	menu_slide.tween_property(woodland_floor,"modulate:a",1.0,MENU_SLIDE_SECONDS)
+	menu_slide.tween_property(cover,"position",destination.position,MENU_SLIDE_SECONDS)
+	menu_slide.tween_property(cover,"size",destination.size,MENU_SLIDE_SECONDS)
+	menu_slide.tween_property(background,"color",menu_color,MENU_SLIDE_SECONDS)
+	for control: Control in menu.get_children():
+		if control == cover or control == background: continue
+		var final_x := control.position.x
+		control.position.x -= destination.position.x
+		menu_slide.tween_property(control,"position:x",final_x,MENU_SLIDE_SECONDS)
+	menu_slide.finished.connect(func():
+		menu.process_mode = Node.PROCESS_MODE_INHERIT
+		if menu.visible: focus_first_level()
+	)
+
+func focus_first_level() -> void:
+	for entry in level_buttons.get_children():
+		if entry.visible:
+			entry.grab_focus()
+			break
 
 func open_pixel_art() -> void:
 	if active_world!=null: return

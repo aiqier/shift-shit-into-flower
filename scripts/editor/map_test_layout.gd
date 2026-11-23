@@ -23,6 +23,7 @@ static func build(items: Array) -> Dictionary:
 	definition.target=targets[0].cell if not targets.is_empty() else groups.beetle[0].cell
 	definition.initial_state={"beetle":groups.beetle[0].cell,"beetle_facing":groups.beetle[0].get("facing",Vector2i.RIGHT)}
 	if groups.has("dung"): definition.initial_state.ball=groups.dung[0].cell
+	if groups.has("opening_dung"): definition.opening_dung=groups.opening_dung[0].cell
 	if groups.has("nest"): definition.ant_nest=groups.nest[0].cell
 	if groups.has("cheese"): definition.ant_cheese=groups.cheese[0].cell
 	var ants: Array[Vector2i]=[]
@@ -30,6 +31,7 @@ static func build(items: Array) -> Dictionary:
 	for item in items:
 		match item.kind:
 			"ant": ants.append(item.cell)
+			"mycelium": definition.mycelium_tiles.append(item.cell)
 			"rock": definition.obstacles.append(item.cell)
 			"resin": definition.resin_tiles.append(item.cell)
 			"rival": rivals.append({"cell":item.cell,"facing":item.get("facing",Vector2i.RIGHT)})

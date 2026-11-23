@@ -42,9 +42,9 @@ func _initialize() -> void:
 	chain.append(item("caterpillar",3,3))
 	await launch(chain,1)
 	w.move_actor(Vector2i.RIGHT)
-	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
-	assert(w.state.pupated and w.state.fallen_leaves.is_empty())
-	assert(w.canopy_present(Vector2i(2,3)) and w.canopy_present(Vector2i(4,3)))
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*4)
+	assert(w.state.pupated and w.state.canopy_runs_used==1 and w.state.fallen_leaves.is_empty())
+	assert(w.canopy_present(Vector2i(2,3)) and w.state.caterpillar==Vector2i(7,3) and w.canopy_present(w.state.caterpillar))
 	# An interior branch is not an invisible fixed anchor.
 	await launch([item("branch",2,2),item("leaf_end",3,2,Vector2i.LEFT),item("caterpillar",3,2)])
 	assert(w.state.fallen_leaves.size()==2)

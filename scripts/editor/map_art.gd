@@ -1,6 +1,8 @@
 extends "res://scripts/world.gd"
 
 var icon_kind := ""
+var icon_facing := Vector2i.RIGHT
+var preview_kind := ""
 var editor_items: Array[Dictionary] = []
 var selected_cells: Array[Vector2i] = []
 var preview_texture: Texture2D
@@ -8,8 +10,7 @@ var preview_allowed := true
 var board_origin := Vector2(325,110)
 
 func _ready() -> void:
-	font=ThemeDB.fallback_font
-	grass_tiles=load("res://assets/terrain/grass_tiles.png")
+	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	level=LevelDefinition.new()
 	level.target=GameState.ABSENT
 	state=GameState.new()
@@ -31,16 +32,14 @@ func _unhandled_input(_event: InputEvent) -> void:
 func _draw() -> void:
 	if font==null: return
 	if not icon_kind.is_empty():
-		draw_icon(icon_kind,Vector2(32,42))
+		draw_icon(icon_kind,icon_origin(icon_kind),icon_facing)
 		return
-	draw_board(1,true)
+	preload("res://scripts/pixel_ground.gd").draw(self,board_origin,TILE*grid_scale())
 	var ordered := editor_items.duplicate()
 	ordered.sort_custom(func(a: Dictionary,b: Dictionary):return a.cell.x+a.cell.y<b.cell.x+b.cell.y)
 	for item in ordered:
 		var p := iso(Vector2(item.cell),1)
-		if item.kind in ["beetle","rival"]:
-			draw_beetle_sprite(p,item.get("facing",Vector2i.RIGHT),item.kind=="rival")
-		elif item.kind in ["key","cane"]:
+		if item.kind in ["key","cane"]:
 			var cells: Array[Vector2i]=[]
 			for i in range(2 if item.kind=="key" else 3): cells.append(item.cell+item.get("facing",Vector2i.RIGHT)*i)
 			if item.kind=="key":
@@ -49,7 +48,7 @@ func _draw() -> void:
 			else:
 				level.cane_cells=cells
 				draw_walking_cane()
-		else: draw_icon(item.kind,p)
+		else: draw_icon(item.kind,p,item.get("facing",Vector2i.RIGHT))
 	for y in range(8):
 		for x in range(8):
 			var p := iso(Vector2(x,y),1)
@@ -60,10 +59,11 @@ func _draw() -> void:
 	for cell in selected_cells:
 		outline_cell(cell,WATER)
 	if inside(hover):
-		outline_cell(hover,SUN if preview_allowed else SALMON)
+		if hover not in selected_cells: outline_cell(hover,SUN if preview_allowed else SALMON)
 		if preview_texture!=null:
 			var p := iso(Vector2(hover),1)
-			draw_texture_rect(preview_texture,Rect2(p-Vector2(32,42),Vector2(64,64)),false,Color(1,1,1,0.72 if preview_allowed else 0.35))
+			var preview_scale := prop_scale(preview_kind)
+			draw_texture_rect(preview_texture,Rect2(p-icon_origin(preview_kind)*preview_scale,Vector2(64,64)*preview_scale),false,Color(1,1,1,0.72 if preview_allowed else 0.35))
 	var center := Vector2(325,475)
 	for i in range(4):
 		var d: Vector2i=DIRECTIONS[i]
@@ -71,11 +71,23 @@ func _draw() -> void:
 		draw_line(center,end,BRANCH,2)
 		draw_string(font,end+Vector2(-5,5),KEYS[i],HORIZONTAL_ALIGNMENT_LEFT,-1,18,SUN)
 
-func draw_icon(kind: String,p: Vector2) -> void:
+static func icon_origin(kind: String) -> Vector2:
+	return Vector2(32,54) if kind=="plant" else Vector2(32,42)
+
+func prop_scale(kind: String) -> float:
+	if icon_kind.is_empty() and kind in ["dung","rock","plant","beetle","rival","opening_dung","ball"]:
+		return TILE.x*grid_scale()/28.0
+	return 1.0
+
+func draw_icon(kind: String,p: Vector2,facing := Vector2i.RIGHT) -> void:
+	var pixel_scale := prop_scale(kind)
 	match kind:
-		"beetle": draw_beetle_sprite(p,Vector2i.RIGHT,false)
-		"dung": draw_dung(p,0.0,0.0)
-		"ball": draw_dung(p,1.0,0.0)
+		"dung": GroundProps.draw(self,GroundProps.HEAP,p,pixel_scale)
+		"rock": GroundProps.draw(self,GroundProps.ROCK,p,pixel_scale)
+		"plant": PlantBloom.draw(self,p,pixel_scale,0.0)
+		"beetle","rival":
+			Beetles.draw(self,p,DIRECTIONS.find(facing),kind=="rival",false,visual_clock,1.0,pixel_scale)
+		"ball","opening_dung": BallSprite.draw(self,p+Vector2(0,4)*pixel_scale,0.0,pixel_scale/2)
 		"ant":
 			if not icon_kind.is_empty():
 				poly([p+Vector2(0,-14),p+Vector2(28,0),p+Vector2(0,14),p+Vector2(-28,0)],GRASS)
@@ -83,18 +95,11 @@ func draw_icon(kind: String,p: Vector2) -> void:
 				for i in range(3): draw_small_ant(p+Vector2(i*10-10,lane*4),Vector2(1,0),1,0,Color.TRANSPARENT,1)
 		"nest": draw_ant_nest(p,1.0)
 		"cheese": draw_ant_cheese(p)
-		"rock": rock(p)
 		"resin": draw_resin_puddle(p)
 		"mycelium": draw_mycelium(p,Color.WHITE)
 		"mushroom": draw_mushroom(p)
-		"rival": draw_beetle_sprite(p,Vector2i.LEFT,true)
 		"fruit": draw_fruit(p,1.0,true)
 		"seed": draw_bean(p,1.0,false)
-		"plant":
-			draw_line(p,p-Vector2(0,28),SPROUT,3)
-			draw_plant_leaf(p-Vector2(0,14),-1,16)
-			draw_plant_leaf(p-Vector2(0,18),1,16)
-			draw_circle(p-Vector2(0,30),6,BLOOM)
 		"key", "cane":
 			draw_line(p-Vector2(20,5),p+Vector2(22,5),BRANCH,5)
 			if kind=="key": draw_arc(p-Vector2(20,5),8,0,TAU,12,BRANCH,4)

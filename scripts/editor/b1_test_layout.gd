@@ -17,7 +17,7 @@ static func build(items: Array) -> Dictionary:
 	var lower := worm
 	var upper := worm
 	for item in items:
-		if item.kind not in MOVABLE: continue
+		if item.kind not in MOVABLE and not item.get("in_region",false): continue
 		lower=Vector2i(mini(lower.x,item.cell.x),mini(lower.y,item.cell.y))
 		upper=Vector2i(maxi(upper.x,item.cell.x),maxi(upper.y,item.cell.y))
 	var region := Rect2i(lower,upper-lower+Vector2i.ONE)
@@ -42,14 +42,8 @@ static func build(items: Array) -> Dictionary:
 	for item in items:
 		if item.kind=="worm": continue
 		var key := Vector3i(item.cell.x,item.cell.y,2)
-		var facing: Vector2i=item.get("facing",Vector2i.RIGHT)
-		var turns: int=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP].find(facing)
-		var ports: Array=[]
-		for port in Table.ROOT_PORTS.get(item.kind,[]):
-			var direction: Vector2i=Table.DIRECTIONS[port]
-			for i in range(maxi(0,turns)): direction=Vector2i(-direction.y,direction.x)
-			ports.append(Table.DIRECTIONS.find(direction))
-		definition.initial_pipes[key]={"ports":ports,"fixed":item.kind not in MOVABLE,"editor_kind":item.kind}
+		definition.initial_pipes[key]={"ports":Table.ports_for(item),"fixed":item.kind not in MOVABLE,"editor_kind":item.kind}
+		if item.has("group"): definition.initial_pipes[key].group=item.group
 		if region.has_point(item.cell): occupied+=1
 	definition.root_empty_cells=region.size.x*region.size.y-occupied
 	result.errors.append_array(definition.validate())

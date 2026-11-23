@@ -20,7 +20,8 @@ func press(keycode: Key) -> void:
 
 func solve_basic() -> void:
 	# Roll sideways, change pushing side twice, and clear resin before the flower.
-	for key in "QQDEEQQAQQAADDEEQEDDQAADDEEE":
+	w._process(w.chapter_time+6.0)
+	for key in "QEEQQQAADDADEEEQQQQEEDEEDDDADAAQAQE":
 		var direction: Vector2i=w.DIRECTIONS["QEAD".find(key)]
 		check(w.can_move(direction),"The introductory route stays safe around resin")
 		w.move_actor(direction)
@@ -72,11 +73,11 @@ func check_basic_level() -> void:
 	w.undo_move()
 	check(not w.state.goal_reached and not w.state.fertilized and w.ending_time<0 and not w.level_complete,"Undo exits basic completion and restores unsolved state")
 	check(w.state.ball==Vector2i(4,3) and w.state.beetle==Vector2i(4,4),"Undo restores the final push")
-	w.undo_move()
-	check(w.has_resin(Vector2i(4,3)) and w.state.ball==Vector2i(4,4),"Undo restores resin removed by the previous push")
-	w.move_actor(Vector2i.UP)
+	for i in range(3): w.undo_move()
+	check(w.has_resin(Vector2i(4,3)) and w.state.ball==Vector2i(5,3),"Undo restores resin removed by the previous push")
+	w.move_actor(Vector2i.LEFT)
 	w.advance_ball_push(w.DUNG_PUSH_SECONDS)
-	check(not w.has_resin(Vector2i(4,3)) and w.can_move(Vector2i.UP),"The cleared tile can be entered safely on the next push")
+	check(not w.has_resin(Vector2i(4,3)), "Repeating the side push clears the entrance again")
 	w.reset_garden()
 	check(w.level.id==BASIC.id and w.state.capture()==initial,"Restart reloads this level's exact initial state")
 	check(w.history.is_empty() and w.ending_time<0 and not w.level_complete,"Restart clears history and presentation")
@@ -131,6 +132,7 @@ func check_load_isolation() -> void:
 	w.advance_ant(w.ANT_CARRY_SECONDS*0.5)
 	check(w.state.ant_piece_age>0 and not w.history.is_empty(),"Isolation fixture includes moving fruit cargo and undo history")
 	w.load_level(BASIC)
+	w._process(w.chapter_time+6.0)
 	var basic_initial: Dictionary=w.state.capture()
 	w._process(10.0)
 	check(w.state.capture()==basic_initial,"Loading a basic level stops all previous automatic simulation")
@@ -173,6 +175,7 @@ func check_load_isolation() -> void:
 func check_relocated_target() -> void:
 	var relocated=BASIC.duplicate(true)
 	relocated.id="relocated_target_test"
+	relocated.opening_dung=Vector2i(-9,-9)
 	relocated.target=Vector2i(6,1)
 	relocated.obstacles.clear()
 	relocated.initial_state["beetle"]=Vector2i(4,1)
@@ -255,7 +258,7 @@ func drop_demo_fruit() -> void:
 	w.move_actor(Vector2i.UP)
 	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
 	w.move_actor(Vector2i.RIGHT)
-	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*2)
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*3)
 	w.advance_canopy(w.FRUIT_FALL_SECONDS)
 	w.select_layer(1)
 

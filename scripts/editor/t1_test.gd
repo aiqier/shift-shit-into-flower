@@ -58,7 +58,7 @@ func draw_canopy_fruit() -> void:
 
 func draw_surface(cell: Vector2i,p: Vector2) -> void:
 	# This ground is only a landing reference, with no added puzzle objects.
-	if float(state.fallen_rocks.get(cell,-1.0))>=1.0: rock(p)
+	if float(state.fallen_rocks.get(cell,-1.0))>=1.0: draw_canopy_rock(p,grid_scale())
 	if float(fruit_falls.get(cell,-1.0))>=1.0: draw_fruit(p,1.0,true)
 
 func draw_level_selector() -> void:
@@ -75,7 +75,7 @@ func draw_hud() -> void:
 	if not canopy_present(state.caterpillar): caption="毛毛虫失去支撑掉落。Z 撤销，R 重试，ESC 返回修改。"
 	elif state.pupated: caption="已吃饱化蛹。可切到 F 查看掉落物，或返回编辑器修改。"
 	canopy_text(Vector2(24,748),caption,15,SUN)
-	canopy_text(Vector2(24,775),"已吃 %d / %d  |  苹果掉落 %d / %d  |  石头掉落 %d / %d" % [state.eaten.size(),level.eat_limit,fruit_falls.size(),fruit_cells.size(),state.fallen_rocks.size(),level.canopy_rocks.size()],14,LEAF)
+	canopy_text(Vector2(24,775),"已走 %d / %d 趟  |  苹果掉落 %d / %d  |  石头掉落 %d / %d" % [state.canopy_runs_used,level.eat_limit,fruit_falls.size(),fruit_cells.size(),state.fallen_rocks.size(),level.canopy_rocks.size()],14,LEAF)
 	canopy_text(Vector2(24,802),"SHIFT 切换 T1 / F    Z 撤销    R 重新测试    ESC 返回编辑器",14,BRANCH)
 
 func handle_level_navigation(event: InputEvent) -> bool:

@@ -9,8 +9,6 @@ var preview_allowed := true
 var board_origin := Vector2(325,110)
 
 func _ready() -> void:
-	font=ThemeDB.fallback_font
-	grass_tiles=load("res://assets/terrain/grass_tiles.png")
 	level=LevelDefinition.new()
 	level.target=GameState.ABSENT
 	state=GameState.new()
@@ -44,7 +42,7 @@ func _draw() -> void:
 	for item in ordered:
 		drawing_facing=item.get("facing",Vector2i.RIGHT)
 		var p := iso(Vector2(item.cell),2)
-		draw_icon(item.kind,p)
+		draw_icon(item.kind,p,item)
 	for y in range(8):
 		for x in range(8):
 			var p := iso(Vector2(x,y),1)
@@ -55,7 +53,7 @@ func _draw() -> void:
 	for cell in selected_cells:
 		outline_cell(cell,WATER)
 	if inside(hover):
-		outline_cell(hover,SUN if preview_allowed else SALMON)
+		if hover not in selected_cells: outline_cell(hover,SUN if preview_allowed else SALMON)
 		if preview_texture!=null:
 			var p := iso(Vector2(hover),1)
 			draw_texture_rect(preview_texture,Rect2(p-Vector2(32,42),Vector2(64,64)),false,Color(1,1,1,0.72 if preview_allowed else 0.35))
@@ -79,17 +77,24 @@ func draw_connections(ordered: Array) -> void:
 	var drawn := []
 	for cell in supports:
 		var item: Dictionary=supports[cell]
-		var turns: int=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP].find(item.get("facing",Vector2i.RIGHT))
-		for port in table.CANOPY_PORTS[item.kind]:
+		if item.has("mount_offset"):
+			var mount := iso(Vector2(cell)+Vector2(item.mount_offset),0)
+			draw_canopy_fork(mount,iso(Vector2(cell),0),true,grid_scale())
+		for port in table.ports_for(item):
 			var d: Vector2i=DIRECTIONS[port]
-			for i in range(maxi(0,turns)): d=Vector2i(-d.y,d.x)
 			var next: Vector2i=cell+d
-			if not supports.has(next) or [next,cell] in drawn: continue
+			if not supports.has(next):
+				var p := iso(Vector2(cell),0)
+				draw_branch_segment(p,p.lerp(iso(Vector2(next),0),0.5))
+				continue
+			if [next,cell] in drawn: continue
 			drawn.append([cell,next])
-			draw_line(iso(Vector2(cell),0),iso(Vector2(next),0),SOIL,7*grid_scale())
-			draw_line(iso(Vector2(cell),0),iso(Vector2(next),0),BRANCH,4*grid_scale())
+			var first := iso(Vector2(cell),0)
+			var last := iso(Vector2(next),0)
+			draw_branch_segment(first,first.lerp(last,0.5))
+			draw_branch_segment(last,last.lerp(first,0.5))
 
-func draw_icon(kind: String,p: Vector2) -> void:
+func draw_icon(kind: String,p: Vector2,item: Dictionary={}) -> void:
 	var s := 0.72 if not icon_kind.is_empty() else grid_scale()
 	if kind=="caterpillar":
 		state.facing=drawing_facing
@@ -99,17 +104,12 @@ func draw_icon(kind: String,p: Vector2) -> void:
 		draw_fruit(p,1.0)
 		return
 	if kind=="rock":
-		rock(p)
+		draw_canopy_rock(p,grid_scale()*0.8)
 		return
-	var ports: Array=load("res://scripts/editor/map_table.gd").CANOPY_PORTS.get(kind,[])
-	var turns: int=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP].find(drawing_facing)
-	for port in ports:
-		var d: Vector2i=DIRECTIONS[port]
-		for i in range(maxi(0,turns)): d=Vector2i(-d.y,d.x)
-		var tip := p+Vector2((d.x-d.y)*36,(d.x+d.y)*18)*s
-		draw_line(p,tip,SOIL,7*s)
-		draw_line(p,tip,BRANCH,4*s)
+	if not icon_kind.is_empty():
+		for port in preload("res://scripts/editor/map_table.gd").ports_for({"kind":kind} if item.is_empty() else item):
+			var d: Vector2i=DIRECTIONS[port]
+			var tip := p+Vector2((d.x-d.y)*18,(d.x+d.y)*9)*s
+			draw_branch_segment(p,tip)
 	if kind.begins_with("leaf_"):
-		draw_canopy_leaf(p,LEAF,s*0.76)
-	elif kind=="branch":
-		draw_rect(Rect2(p-Vector2(3,2)*s,Vector2(6,4)*s),BRANCH)
+		draw_canopy_leaf(p,s)

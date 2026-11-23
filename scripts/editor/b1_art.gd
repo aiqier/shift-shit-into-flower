@@ -9,8 +9,6 @@ var preview_allowed := true
 var board_origin := Vector2(325,110)
 
 func _ready() -> void:
-	font=ThemeDB.fallback_font
-	grass_tiles=load("res://assets/terrain/grass_tiles.png")
 	level=LevelDefinition.new()
 	level.target=GameState.ABSENT
 	state=GameState.new()
@@ -35,6 +33,7 @@ func _draw() -> void:
 		draw_icon(icon_kind,Vector2(32,42))
 		return
 	draw_board(2,true)
+	draw_ant_burrow()
 	var ordered := editor_items.duplicate()
 	ordered.sort_custom(func(a: Dictionary,b: Dictionary):return a.cell.x+a.cell.y<b.cell.x+b.cell.y)
 	for item in ordered:
@@ -51,7 +50,7 @@ func _draw() -> void:
 			else:
 				level.cane_cells=cells
 				draw_walking_cane()
-		else: draw_icon(item.kind,p)
+		else: draw_icon(item.kind,p,item)
 	for y in range(8):
 		for x in range(8):
 			var p := iso(Vector2(x,y),1)
@@ -62,7 +61,7 @@ func _draw() -> void:
 	for cell in selected_cells:
 		outline_cell(cell,WATER)
 	if inside(hover):
-		outline_cell(hover,SUN if preview_allowed else SALMON)
+		if hover not in selected_cells: outline_cell(hover,SUN if preview_allowed else SALMON)
 		if preview_texture!=null:
 			var p := iso(Vector2(hover),1)
 			draw_texture_rect(preview_texture,Rect2(p-Vector2(32,42),Vector2(64,64)),false,Color(1,1,1,0.72 if preview_allowed else 0.35))
@@ -73,7 +72,7 @@ func _draw() -> void:
 		draw_line(center,end,BRANCH,2)
 		draw_string(font,end+Vector2(-5,5),KEYS[i],HORIZONTAL_ALIGNMENT_LEFT,-1,18,SUN)
 
-func draw_icon(kind: String,p: Vector2) -> void:
+func draw_icon(kind: String,p: Vector2,item: Dictionary={}) -> void:
 	if kind=="water":
 		draw_water_tile(p,0.75 if not icon_kind.is_empty() else 1.0)
 		return
@@ -93,17 +92,8 @@ func draw_icon(kind: String,p: Vector2) -> void:
 	draw_polyline(corners,BRANCH if fixed else SAND,1.5)
 	if fixed:
 		for side in [-1,1]: draw_rect(Rect2(p+Vector2(side*23,-1)*s,Vector2(3,3)),BRANCH)
-	var ports: Array=[]
-	match kind:
-		"root_straight","fixed_root": ports=[0,3]
-		"root_corner": ports=[0,1]
-		"root_t": ports=[0,1,3]
-		"root_end","outlet": ports=[2]
-		"water": ports=[3]
-	var turns: int=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP].find(drawing_facing)
-	for port in ports:
+	for port in preload("res://scripts/editor/map_table.gd").ports_for({"kind":kind} if item.is_empty() else item):
 		var d: Vector2i=DIRECTIONS[port]
-		for i in range(maxi(0,turns)): d=Vector2i(-d.y,d.x)
 		var v := Vector2((d.x-d.y)*30,(d.x+d.y)*15)*s
 		draw_root_surface(p,v,BRANCH,0.0)
 	if kind=="water":

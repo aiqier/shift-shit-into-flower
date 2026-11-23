@@ -7,6 +7,9 @@ const KINDS := {
 	"nest":"蚁穴", "cheese":"奶酪", "plant":"植物", "fruit":"苹果",
 	"seed":"种子", "rock":"石头", "resin":"树脂", "rival":"强盗"
 }
+const IMPORTED_ONLY_NAMES := {
+	"mycelium":"菌丝", "opening_dung":"开场粪球"
+}
 const MAP_TABLE = preload("res://scripts/editor/map_table.gd")
 const ABSENT := Vector2i(-9,-9)
 const ART = preload("res://scripts/editor/map_art.gd")
@@ -26,21 +29,19 @@ func _ready() -> void:
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(background)
-	var font := SystemFont.new()
-	font.font_names=PackedStringArray(["PingFang SC","Microsoft YaHei","sans-serif"])
 	theme=Theme.new()
-	theme.default_font=font
+	theme.default_font=preload("res://assets/ui/fonts/reading.tres")
 	theme.default_font_size=16
 	button("返回",Rect2(18,18,72,36),func():home_requested.emit())
-	label("地图摆放",Rect2(110,18,260,38),26)
+	label("地图摆放",Rect2(110,18,260,38),26).add_theme_font_override("font",preload("res://assets/ui/fonts/heading.tres"))
 	label("8 × 8 · F 地面",Rect2(18,75,250,30),18)
-	label("拖拽右侧图标到地图；拖动已有物件调整位置",Rect2(18,112,660,26),16)
+	label("点图标再点格子放置，或直接拖入。点地图上的物件可选中。",Rect2(18,112,660,26),16)
 	label("元素",Rect2(704,75,230,30),20)
-	button("选择 / 拖动",Rect2(18,705,135,38),func():brush="";refresh_status())
+	button("取消选择",Rect2(18,705,135,38),select_item.bind(-1))
 	button("删除选中",Rect2(163,705,115,38),delete_selected)
 	button("旋转朝向",Rect2(288,705,115,38),rotate_selected)
 	button("一键复制",Rect2(418,705,135,38),copy_table)
-	label("右键删除 · Delete 删除 · R 旋转主角 / 强盗",Rect2(18,758,650,26),14)
+	label("Esc 取消选择 · 右键或 Delete 删除 · R 旋转主角 / 强盗",Rect2(18,758,650,26),14)
 	status=label("",Rect2(18,670,650,28),15)
 	board=load("res://scripts/editor/map_board.gd").new()
 	board.position=Vector2(18,150)
@@ -50,8 +51,9 @@ func _ready() -> void:
 	board.selected.connect(select_item)
 	board.erase_requested.connect(erase_at)
 	add_child(board)
-	for i in range(KINDS.size()):
-		var kind: String=KINDS.keys()[i]
+	var kinds := KINDS.keys()+IMPORTED_ONLY_NAMES.keys()
+	for i in range(kinds.size()):
+		var kind: String=kinds[i]
 		var viewport := SubViewport.new()
 		viewport.size=Vector2i(64,64)
 		viewport.transparent_bg=true
@@ -61,6 +63,7 @@ func _ready() -> void:
 		art.icon_kind=kind
 		viewport.add_child(art)
 		icon_textures[kind]=viewport.get_texture()
+		if not KINDS.has(kind): continue
 		var entry=load("res://scripts/editor/palette_item.gd").new()
 		entry.kind=kind
 		entry.editor=self
@@ -74,7 +77,11 @@ func _ready() -> void:
 		selected_style.border_color=Color("fff7a5")
 		selected_style.set_border_width_all(3)
 		entry.add_theme_stylebox_override("pressed",selected_style)
-		entry.pressed.connect(func():brush=kind;selection=-1;refresh_status())
+		entry.pressed.connect(func():
+			brush = "" if brush == kind else kind
+			selection = -1
+			refresh_status()
+		)
 		palette_buttons[kind]=entry
 		add_child(entry)
 		var icon := TextureRect.new()
@@ -87,6 +94,14 @@ func _ready() -> void:
 		entry.add_child(icon)
 	refresh()
 	test_button=button("开始测试",Rect2(574,705,96,38),start_test)
+
+	preload("res://scripts/editor/level_import.gd").add_picker(self,1,load_layout)
+
+func load_layout(definition: Resource) -> void:
+	items = preload("res://scripts/editor/level_import.gd").surface(definition)
+	brush = ""
+	selection = -1
+	refresh()
 
 func start_test() -> void:
 	if is_instance_valid(test_view): return
@@ -131,9 +146,17 @@ func label(text: String,rect: Rect2,font_size: int) -> Label:
 	add_child(node)
 	return node
 
-func drag_preview(kind: String) -> Control:
+func drag_preview(kind: String,facing := Vector2i.RIGHT) -> Control:
+	if kind in ["beetle","rival"]:
+		var preview := Control.new()
+		preview.custom_minimum_size=Vector2(64,64)
+		var sprite := ART.new()
+		sprite.icon_kind=kind
+		sprite.icon_facing=facing
+		preview.add_child(sprite)
+		return preview
 	var icon := TextureRect.new()
-	icon.texture=icon_textures[kind]
+	icon.texture=icon_textures.get(kind)
 	icon.custom_minimum_size=Vector2(64,64)
 	icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	return icon
@@ -169,6 +192,7 @@ func place_item(data: Dictionary,cell: Vector2i) -> void:
 	else:
 		items.append(item)
 		selection=items.size()-1
+	brush=""
 	refresh()
 
 func select_item(index: int) -> void:
@@ -204,11 +228,12 @@ func refresh_status() -> void:
 	for kind in palette_buttons:
 		palette_buttons[kind].set_pressed_no_signal(kind==brush)
 	board.art.selected_cells.clear()
+	board.art.preview_kind=brush
 	board.art.preview_texture=icon_textures.get(brush)
 	if selection>=0 and selection<items.size():
 		var item: Dictionary=items[selection]
 		board.art.selected_cells=footprint(item)
-		status.text=KINDS[item.kind]+" · "+String.chr(65+item.cell.y)+str(item.cell.x+1)
+		status.text=str(KINDS.get(item.kind,IMPORTED_ONLY_NAMES.get(item.kind,item.kind)))+" · "+String.chr(65+item.cell.y)+str(item.cell.x+1)
 	else:
 		status.text="当前："+("选择 / 拖动" if brush.is_empty() else KINDS[brush]+"（也可点击格子放置）")
 	board.art.queue_redraw()
@@ -223,11 +248,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_DELETE,KEY_BACKSPACE]: delete_selected()
 		elif event.keycode==KEY_R: rotate_selected()
-		elif event.keycode==KEY_ESCAPE:
-			brush=""
-			selection=-1
-			refresh_status()
+		elif event.keycode==KEY_ESCAPE: select_item(-1)
 
 func copy_table() -> void:
-	DisplayServer.clipboard_set(MAP_TABLE.build("F",items,KINDS))
+	DisplayServer.clipboard_set(MAP_TABLE.build("F",items,KINDS.merged(IMPORTED_ONLY_NAMES)))
 	status.text="已复制 F 的 8×8 表格，可直接粘贴到聊天"

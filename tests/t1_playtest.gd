@@ -29,27 +29,32 @@ func _initialize() -> void:
 		await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("/tmp/t1-test-before.png")
+	w.move_actor(Vector2i.UP)
+	assert(w.state.canopy_runs_used==0 and w.state.caterpillar_run.is_empty())
 	w.move_actor(Vector2i.RIGHT)
 	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*3)
-	assert(w.state.caterpillar==Vector2i(5,2) and w.state.eaten.size()==3 and w.state.pupated)
+	assert(w.state.canopy_runs_used==0 and not w.state.caterpillar_run.is_empty())
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
+	assert(w.state.caterpillar==Vector2i(6,2) and w.state.eaten.size()==4)
+	assert(w.state.canopy_runs_used==1 and not w.state.pupated)
 	assert(w.fruit_falls.has(Vector2i(3,1)) and w.state.fallen_rocks.has(Vector2i(4,1)))
 	w._process(w.FRUIT_FALL_SECONDS)
 	assert(w.fruit_falls[Vector2i(3,1)]==1 and w.state.fallen_rocks[Vector2i(4,1)]==1)
 	assert(w.ending_time<0 and not w.level_complete)
 	w.undo_move()
 	w.advance_view(w.SHIFT_SECONDS)
-	assert(w.state.eaten.is_empty() and w.fruit_falls.is_empty() and w.state.fallen_rocks.is_empty())
+	assert(w.state.canopy_runs_used==0 and w.state.eaten.is_empty() and w.fruit_falls.is_empty() and w.state.fallen_rocks.is_empty())
 	w.move_actor(Vector2i.RIGHT)
 	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*3)
 	w.reset_garden()
-	assert(w.state.eaten.is_empty() and w.fruit_falls.is_empty())
+	assert(w.state.canopy_runs_used==0 and w.state.eaten.is_empty() and w.fruit_falls.is_empty())
 	var esc=InputEventKey.new()
 	esc.pressed=true
 	esc.keycode=KEY_ESCAPE
 	w._unhandled_input(esc)
 	await process_frame
 	assert(e.visible and e.test_view==null and e.items==original)
-	e.bite_limit.value=2
+	e.run_limit.value=2
 	e.start_test()
 	await process_frame
 	assert(e.test_view.level.eat_limit==2)
@@ -67,5 +72,5 @@ func _initialize() -> void:
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("/tmp/t1-play-editor.png")
-	print("T1 playtest: validation, one-sided links and boundary support, eating, pupation, apple/rock falling, undo, restart, ESC return, unchanged layout, bite setting, disconnected supports PASS")
+	print("T1 playtest: validation, one-sided links and boundary support, eating, pupation, apple/rock falling, undo, restart, ESC return, unchanged layout, run limit, disconnected supports PASS")
 	quit()

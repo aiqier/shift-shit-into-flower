@@ -1,0 +1,25 @@
+extends RefCounted
+
+const GRASS := [preload("res://assets/art_study/pixel/grass_light.png"),preload("res://assets/art_study/pixel/grass_dark.png")]
+const LEFT := preload("res://assets/art_study/pixel/grass_side_left.png")
+const RIGHT := preload("res://assets/art_study/pixel/grass_side_right.png")
+
+static func draw(canvas: CanvasItem, origin: Vector2, half_tile: Vector2) -> void:
+	draw_sides(canvas,origin,half_tile)
+	for depth in range(15):
+		for x in range(maxi(0,depth-7),mini(7,depth)+1):
+			var y := depth-x
+			var center := origin+Vector2(x-y,depth)*half_tile
+			draw_tile(canvas,center,half_tile,depth)
+
+static func draw_tile(canvas: CanvasItem, center: Vector2, half_tile: Vector2, depth: int, tint := Color.WHITE) -> void:
+	canvas.draw_texture_rect(GRASS[depth%2],Rect2(center-half_tile,half_tile*2),false,tint)
+
+static func draw_sides(canvas: CanvasItem, origin: Vector2, half_tile: Vector2) -> void:
+	var left := origin+Vector2(-8,7)*half_tile
+	var front := origin+Vector2(0,15)*half_tile
+	var side_size := Vector2(half_tile.x,half_tile.y*49.0/17.0)
+	for i in range(8):
+		canvas.draw_texture_rect(LEFT,Rect2(left+half_tile*i,side_size),false)
+		var side_offset := Vector2(i,-i-1)*half_tile
+		canvas.draw_texture_rect(RIGHT,Rect2(front+side_offset,side_size),false)

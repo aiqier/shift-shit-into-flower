@@ -4,25 +4,9 @@ const PIXEL_BG := Color("192d25")
 const PIXEL_INK := Color("26251d")
 const PIXEL_CREAM := Color("efe1ac")
 const PIXEL_GOLD := Color("c89c48")
-const ASSET_PATH := "res://assets/art_study/pixel/"
-const BEETLE_ASSETS := {
-	Vector2i(-1,0):"beetle_q", Vector2i(0,-1):"beetle_e",
-	Vector2i(0,1):"beetle_a", Vector2i(1,0):"beetle_d"
-}
 const PIXEL_HOME := Rect2(772,14,166,40)
 const PIXEL_UNDO := Rect2(22,768,120,36)
 const PIXEL_RESET := Rect2(154,768,120,36)
-var turf: Array[Texture2D] = []
-var pixels: Dictionary = {}
-
-func _ready() -> void:
-	super._ready()
-	font=ThemeDB.fallback_font
-	for name in ["grass_light","grass_dark","soil_left","soil_right","beetle_q","beetle_e","beetle_a","beetle_d","dung_heap","dung_ball","rock","plant_bud"]:
-		pixels[name]=load(ASSET_PATH+name+".png")
-	turf.assign([pixels.grass_light,pixels.grass_dark])
-	queue_redraw()
-
 func target_origin(_n: int) -> Vector2:
 	return Vector2(480,162)
 
@@ -50,23 +34,13 @@ func pixel_poly(points: Array, color: Color) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(0,0,960,820),PIXEL_BG)
-	if turf.size()<2 or font==null: return
+	if level==null: return
 	draw_board(1,true)
-	if ending_time<0: draw_preview()
 	draw_hud()
 
 func draw_board(_n: int, _active: bool) -> void:
-	var left := iso(Vector2(0,7),1)-Vector2(56,0)
-	var front := iso(Vector2(7,7),1)+Vector2(0,34)
-	for i in range(8):
-		draw_texture_rect(pixels.soil_left,Rect2(left+Vector2(56,34)*i,Vector2(56,98)),false)
-		draw_texture_rect(pixels.soil_right,Rect2(front+Vector2(56,-34)*i-Vector2(0,34),Vector2(56,98)),false)
-	for depth in range(15):
-		for x in range(8):
-			var y := depth-x
-			if y<0 or y>7: continue
-			var at := iso(Vector2(x,y),1)
-			draw_texture_rect(turf[(x+y)%2],Rect2(at-Vector2(56,34),Vector2(112,68)),false)
+	preload("res://scripts/pixel_ground.gd").draw(self,iso(Vector2.ZERO,1),Vector2(56,34))
+	if ending_time<0: draw_preview()
 	for depth in range(15):
 		for x in range(8):
 			var y := depth-x
@@ -76,41 +50,41 @@ func draw_board(_n: int, _active: bool) -> void:
 			if cell in level.obstacles: rock(at)
 			if cell==level.target: draw_plant(at)
 			if cell==state.ball: draw_surface_dung()
-			if cell==state.beetle: draw_beetle(beetle_push_position(at))
+			if cell==state.beetle:
+				var position_on_board := beetle_push_position(at)
+				if last_step_at>=0 and state.ball_push.is_empty():
+					var progress := smoothstep(0,WALK_STEP_SECONDS,visual_clock-last_step_at)
+					position_on_board = iso(Vector2(step_from),1).lerp(at,progress)
+				draw_beetle(position_on_board)
+			draw_surface_rivals(cell)
 	if not inside(state.ball) and state.dung_delivery_age>=0: draw_dung_delivery()
 	for i in range(8):
 		label_at(iso(Vector2(i,0),1)+Vector2(16,-42),str(i+1),16,PIXEL_CREAM)
 		label_at(iso(Vector2(0,i),1)+Vector2(-46,-30),String.chr(65+i),16,PIXEL_CREAM)
 
-func asset_at(name: String,p: Vector2, size := 1.0, opacity := 1.0) -> void:
-	var texture: Texture2D=pixels[name]
-	var anchor := Vector2(32,84) if name=="plant_bud" else Vector2(32,52)
-	var dimensions := Vector2(texture.get_size())*2*size
-	var destination := Rect2((p/2).round()*2-anchor*2*size,dimensions)
-	draw_texture_rect(texture,destination,false,Color(1,1,1,opacity))
+func draw_beetle(p: Vector2, facing := Vector2i.ZERO, rival := false) -> void:
+	draw_beetle_sprite(p,facing,rival)
 
-func draw_beetle(p: Vector2, _facing := Vector2i.ZERO, _rival := false) -> void:
-	asset_at(BEETLE_ASSETS.get(state.beetle_facing,"beetle_d"),p)
+func draw_beetle_sprite(p: Vector2, rival_facing: Vector2i, rival: bool, _rival_pushing := false, _stride := 0.0, opacity := 1.0, rival_moving := false) -> void:
+	var facing := rival_facing if rival else state.beetle_facing
+	var moving := rival_moving
+	var clock := visual_clock
+	if not rival:
+		moving = not state.ball_push.is_empty() or (last_step_at>=0 and visual_clock-last_step_at<2*Beetles.WALK_FRAME_SECONDS)
+		if moving: clock = visual_clock-walk_started_at
+	Beetles.draw(self,p,DIRECTIONS.find(facing),rival,moving,clock,opacity)
 
 func rock(p: Vector2, s: float=1.0) -> void:
-	asset_at("rock",p,s)
+	GroundProps.draw(self,GroundProps.ROCK,p,2.0*s)
 
-func draw_dung(p: Vector2, roundness: float, _angle: float, size: float=1.0, opacity: float=1.0) -> void:
-	if roundness<1: asset_at("dung_heap",p,size,opacity*(1.0-roundness))
-	if roundness>0: asset_at("dung_ball",p,size,opacity*roundness)
+func draw_dung(p: Vector2, roundness: float, angle: float, size: float=1.0, opacity: float=1.0, rolling := false) -> void:
+	if roundness<1: GroundProps.draw(self,GroundProps.HEAP,p,2.0*size,opacity*(1.0-roundness))
+	if roundness>0: BallSprite.draw(self,p+Vector2(0,8)*size,angle,size,opacity*roundness,rolling)
 
 func draw_plant(at: Vector2) -> void:
 	var p := (at/2).round()*2
 	pixel_poly([p+Vector2(-38,0),p+Vector2(0,-22),p+Vector2(38,0),p+Vector2(0,22)],Color("795737") if not state.fertilized else Color("493b2b"))
-	asset_at("plant_bud",p)
-	var progress := flower_progress()
-	if progress<=0: return
-	# The supplied set has a closed bud; expand petals only during completion.
-	var tip := p+Vector2(0,-86)
-	for i in range(8):
-		var offset := (Vector2.from_angle(i*TAU/8)*14*progress/2).round()*2
-		draw_rect(Rect2(tip+offset-Vector2(6,6),Vector2(12,12)*progress),Color("b48138") if i%2==0 else Color("cd9e48"))
-	draw_rect(Rect2(tip-Vector2(4,4),Vector2(8,8)),PIXEL_CREAM)
+	PlantBloom.draw(self,p,grid_scale(),flower_progress()*BLOOM_SECONDS)
 
 func draw_dung_delivery() -> void:
 	var p := iso(Vector2(level.target),1)
@@ -137,7 +111,7 @@ func panel(rect: Rect2, title: String) -> void:
 	label_at(rect.position+Vector2(14,25),title,16,PIXEL_CREAM)
 
 func draw_hud() -> void:
-	label_at(Vector2(22,33),"SHIFT SHIT",25,PIXEL_CREAM)
+	label_at(Vector2(22,33),"SHIFT SHIT",25,PIXEL_CREAM,HEADING_FONT)
 	label_at(Vector2(22,56),"1 / ART STUDY",14,PIXEL_GOLD)
 	label_at(Vector2(422,32),"MOVES  %02d" % state.moves,15,PIXEL_CREAM)
 	panel(PIXEL_HOME,"HOME / 返回")

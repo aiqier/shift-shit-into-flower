@@ -1,0 +1,9 @@
+[gd_resource type="SystemFont" load_steps=2 format=3]
+
+[sub_resource type="SystemFont" id="Chinese"]
+font_names = PackedStringArray("PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "sans-serif")
+
+[resource]
+font_names = PackedStringArray("Baskerville", "Georgia", "Liberation Serif", "DejaVu Serif", "serif")
+font_weight = 600
+fallbacks = Array[Font]([SubResource("Chinese")])

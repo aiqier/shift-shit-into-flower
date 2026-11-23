@@ -22,7 +22,7 @@ func _get_drag_data(at: Vector2) -> Variant:
 	if index<0: return null
 	var item: Dictionary=editor.items[index]
 	selected.emit(index)
-	set_drag_preview(editor.drag_preview(item.kind))
+	set_drag_preview(editor.drag_preview(item.kind,item.get("facing",Vector2i.RIGHT)))
 	return {"kind":item.kind,"index":index,"facing":item.get("facing",Vector2i.RIGHT)}
 
 func _can_drop_data(at: Vector2,data: Variant) -> bool:

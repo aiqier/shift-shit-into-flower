@@ -87,8 +87,10 @@ func _initialize() -> void:
 	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
 	check(w.state.caterpillar==w.level.target and w.state.fallen_leaves.is_empty(),"Branches stay suspended until the run settles")
 	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
-	check(w.state.pupated and w.state.caterpillar==Vector2i(4,1) and w.state.eaten.size()==3,"The third bite pupates on the fourth standing position, before the end of the branch")
-	check(w.canopy_present(w.state.caterpillar) and w.canopy_present(Vector2i(5,1)),"Pupation preserves the landing leaf and leaves beyond it")
+	check(not w.state.pupated and w.state.canopy_runs_used==1,"The final segment lasts the entire run")
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS)
+	check(w.state.pupated and w.state.caterpillar==Vector2i(5,1) and w.state.canopy_runs_used==2 and w.state.eaten.size()==4,"Two runs consume four leaves and pupate at the end")
+	check(w.canopy_present(w.state.caterpillar),"Pupation preserves the landing leaf")
 	check(w.ground_receives_light(w.level.target) and w.state.fruit_remaining==w.level.fruit_pieces,"The canopy opens the slanted sun path while the fruit stays whole")
 	check(w.state.fruit_fall==0.0,"Removing the fruit's support releases it")
 	check(w.state.fallen_leaves.has(Vector2i(4,0)) and not w.ground_obstacle(Vector2i(4,0)),"The unsupported branch and rock start falling")
@@ -96,14 +98,14 @@ func _initialize() -> void:
 	check(w.ground_obstacle(Vector2i(4,0)) and not w.inside(w.state.seed),"The fallen rock lands while the seed stays inside the fruit")
 	check(w.state.fruit_fall>0.0 and w.state.fruit_fall<1.0,"The fruit drops before it settles in the soil")
 	w.undo_move()
-	check(not w.state.pupated and w.state.eaten.size()==1 and not w.ground_receives_light(w.level.target),"Undo restores the shaded canopy and prior feeding state")
+	check(not w.state.pupated and w.state.canopy_runs_used==1 and w.state.eaten.size()==1 and not w.ground_receives_light(w.level.target),"Undo restores the shaded canopy and prior feeding state")
 	check(w.state.facing==Vector2i.UP and w.state.fallen_rocks.is_empty() and w.canopy_present(Vector2i(4,0)),"Undo restores facing and the suspended rock")
 	check(w.state.fruit_fall<0.0,"Undo puts the fruit back in the tree")
 	var direction_key := InputEventKey.new()
 	direction_key.keycode=KEY_D
 	direction_key.pressed=true
 	w._unhandled_input(direction_key)
-	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*2)
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*3)
 	w._process(w.FRUIT_FALL_SECONDS)
 	check(w.state.fruit_fall==1.0,"The fruit lands at the target before ant transport")
 	w.select_layer(1)
@@ -304,7 +306,7 @@ func run_to_seed(garden) -> void:
 	garden.move_actor(Vector2i.UP)
 	garden.advance_canopy_run(garden.CANOPY_STEP_SECONDS)
 	garden.move_actor(Vector2i.RIGHT)
-	garden.advance_canopy_run(garden.CANOPY_STEP_SECONDS*2)
+	garden.advance_canopy_run(garden.CANOPY_STEP_SECONDS*3)
 
 func check_canopy_edge_cases() -> void:
 	var garden=load("res://scenes/world.tscn").instantiate()
@@ -329,7 +331,7 @@ func check_canopy_edge_cases() -> void:
 	# Dung as the final condition must start the flower before showing the butterfly.
 	garden.state.fertilized=false
 	garden.move_actor(Vector2i.RIGHT)
-	garden.advance_canopy_run(garden.CANOPY_STEP_SECONDS*2)
+	garden.advance_canopy_run(garden.CANOPY_STEP_SECONDS*3)
 	garden._process(garden.SEED_FALL_SECONDS)
 	garden._process(garden.ROOT_GROWTH_SECONDS)
 	garden.select_layer(2)

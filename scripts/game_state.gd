@@ -36,6 +36,7 @@ var worm := ABSENT
 var worm_layer := -1
 var caterpillar := ABSENT
 var facing := Vector2i(1, 0)
+var canopy_runs_used := 0
 var eaten: Array[Vector2i] = []
 var fallen_leaves: Dictionary = {}
 var caterpillar_run: Dictionary = {}

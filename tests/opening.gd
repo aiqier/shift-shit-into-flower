@@ -6,14 +6,24 @@ func _initialize() -> void:
 	assert(home.opening!=null and not home.menu.visible and home.active_world==null)
 	var intro=home.opening
 	intro.set_process(false)
-	for sample in [[1.3,"shift"],[2.7,"brackets"],[4.5,"title"],[6.2,"contact"],[7.2,"bloom"],[8.6,"poster"]]:
+	for sample in [[0.0,"shift"],[0.4,"subtitle_fade"],[1.25,"subtitle_move"],[2.0,"subtitle_settled"],[3.55,"brackets"],[4.3,"slide"],[5.3,"title"],[6.2,"contact"],[7.2,"bloom"],[9.4,"flower_hold"],[intro.POSTER_READY_AT,"poster"]]:
 		intro.elapsed=sample[0]
 		intro.queue_redraw()
 		await process_frame
 		if DisplayServer.get_name()!="headless":
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png("/tmp/opening-"+sample[1]+".png")
+	var cover: TextureRect = home.get_node("Menu/Cover")
+	var destination := cover.get_rect()
+	var menu_x: float = home.chapter_buttons.position.x
 	intro._process(intro.END_AT)
+	assert(cover.get_rect()==intro.POSTER_RECT and home.chapter_buttons.position.x<0)
+	home.menu_slide.custom_step(home.MENU_SLIDE_SECONDS*0.5)
+	assert(cover.position.x>intro.POSTER_RECT.position.x and cover.position.x<destination.position.x)
+	assert(home.chapter_buttons.position.x>menu_x-destination.position.x and home.chapter_buttons.position.x<menu_x)
+	home.menu_slide.custom_step(home.MENU_SLIDE_SECONDS)
+	assert(cover.get_rect()==destination and is_equal_approx(home.chapter_buttons.position.x,menu_x))
+	assert(home.menu.process_mode==Node.PROCESS_MODE_INHERIT)
 	await process_frame
 	assert(home.opening==null and home.menu.visible and home.active_world==null)
 	home.open_t1_editor()

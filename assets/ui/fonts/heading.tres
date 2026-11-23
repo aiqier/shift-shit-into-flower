@@ -1,0 +1,11 @@
+[gd_resource type="FontVariation" load_steps=3 format=3]
+
+[ext_resource type="FontFile" path="res://assets/ui/fonts/GermaniaOne-Regular.ttf" id="display"]
+
+[sub_resource type="SystemFont" id="Chinese"]
+font_names = PackedStringArray("Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "serif")
+font_weight = 700
+
+[resource]
+base_font = ExtResource("display")
+fallbacks = Array[Font]([SubResource("Chinese")])
