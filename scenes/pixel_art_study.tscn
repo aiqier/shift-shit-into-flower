@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/pixel_art_study.gd" id="1"]
-[ext_resource type="AudioStreamWAV" path="res://assets/audio/woodland_canopy_flock.wav" id="music"]
+[ext_resource type="AudioStreamWAV" path="res://assets/audio/woodland_dorset_chorus.wav" id="music"]
 
 [node name="PixelArtStudy" type="Node2D"]
 texture_filter = 1

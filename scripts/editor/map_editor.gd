@@ -5,7 +5,7 @@ signal home_requested
 const KINDS := {
 	"beetle":"主角", "dung":"粪便", "ant":"蚂蚁",
 	"nest":"蚁穴", "cheese":"奶酪", "plant":"植物", "fruit":"苹果",
-	"seed":"种子", "rock":"石头", "resin":"树脂", "rival":"强盗"
+	"seed":"种子", "rock":"石头", "resin":"树脂", "rival":"强盗", "surface_water":"地表水"
 }
 const IMPORTED_ONLY_NAMES := {
 	"mycelium":"菌丝", "opening_dung":"开场粪球"

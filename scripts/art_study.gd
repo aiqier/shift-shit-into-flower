@@ -29,6 +29,8 @@ func _draw() -> void:
 	draw_set_transform_matrix(board_transform())
 	for tree in [Vector2(205,260),Vector2(718,245),Vector2(430,250)]: draw_tree(tree)
 	draw_board(1,true)
+	draw_ground_butterfly()
+	draw_hover_action()
 	draw_set_transform(Vector2.ZERO)
 	if ending_time>=0: draw_ending_hud()
 	else: draw_hud()
@@ -78,16 +80,11 @@ func draw_board(_n: int, _active: bool) -> void:
 			var corners := PackedVector2Array([at-Vector2(0,18),at+Vector2(36,0),at+Vector2(0,18),at-Vector2(36,0),at-Vector2(0,18)])
 			draw_polyline(corners,Color(PAPER,0.42),0.65,true)
 	if ending_time<0: draw_preview()
-	for depth in range(15):
-		for x in range(8):
-			var y := depth-x
-			if y<0 or y>=8: continue
-			var cell := Vector2i(x,y)
-			var at := iso(Vector2(cell),1)
-			if cell in level.obstacles: rock(at)
-			if cell==level.target: draw_plant(at)
-			if cell==state.beetle: draw_beetle(beetle_push_position(at))
-	draw_surface_dung()
+	draw_surface_objects()
+
+func draw_surface(cell: Vector2i, at: Vector2) -> void:
+	if cell in level.obstacles: rock(at)
+	if cell==level.target: draw_plant(at)
 
 func rock(at: Vector2, s: float=1.0) -> void:
 	var shape := Transform2D(Vector2(s,0),Vector2(0,s),at)

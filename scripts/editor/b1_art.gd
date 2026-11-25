@@ -36,6 +36,15 @@ func _draw() -> void:
 	draw_ant_burrow()
 	var ordered := editor_items.duplicate()
 	ordered.sort_custom(func(a: Dictionary,b: Dictionary):return a.cell.x+a.cell.y<b.cell.x+b.cell.y)
+	var groups := {}
+	for item in ordered:
+		if item.has("group"):
+			var group: String=item.group
+			var cell: Vector2i=item.cell
+			groups[group]=groups.get(group,Rect2i(cell,Vector2i.ONE)).merge(Rect2i(cell,Vector2i.ONE))
+	for bounds: Rect2i in groups.values():
+		if bounds.size==Vector2i(2,2):
+			B1.tile(self,B1.QUAD,iso(Vector2(bounds.position)+Vector2(0.5,0.5),2),grid_scale())
 	for item in ordered:
 		drawing_facing=item.get("facing",Vector2i.RIGHT)
 		var p := iso(Vector2(item.cell),2)
@@ -50,7 +59,7 @@ func _draw() -> void:
 			else:
 				level.cane_cells=cells
 				draw_walking_cane()
-		else: draw_icon(item.kind,p,item)
+		else: draw_icon(item.kind,p,item,item.has("group") and groups[item.group].size==Vector2i(2,2))
 	for y in range(8):
 		for x in range(8):
 			var p := iso(Vector2(x,y),1)
@@ -72,11 +81,14 @@ func _draw() -> void:
 		draw_line(center,end,BRANCH,2)
 		draw_string(font,end+Vector2(-5,5),KEYS[i],HORIZONTAL_ALIGNMENT_LEFT,-1,18,SUN)
 
-func draw_icon(kind: String,p: Vector2,item: Dictionary={}) -> void:
+func draw_icon(kind: String,p: Vector2,item: Dictionary={}, grouped := false) -> void:
 	if kind=="water":
-		draw_water_tile(p,0.75 if not icon_kind.is_empty() else 1.0)
+		var factor := 0.75 if not icon_kind.is_empty() else 1.0
+		draw_water_tile(p,factor)
+		B1.root(self,p,preload("res://scripts/editor/map_table.gd").ports_for({"kind":kind} if item.is_empty() else item),factor*grid_scale())
 		return
 	if kind=="worm":
+		if icon_kind.is_empty(): B1.tile(self,B1.SLOT,p,grid_scale())
 		draw_worm(p)
 		return
 	if kind=="dung":
@@ -87,19 +99,8 @@ func draw_icon(kind: String,p: Vector2,item: Dictionary={}) -> void:
 		return
 	var s := 0.75 if not icon_kind.is_empty() else 1.0
 	var fixed := kind in ["fixed_block","fixed_root"]
-	var corners := PackedVector2Array([p+Vector2(0,-16)*s,p+Vector2(32,0)*s,p+Vector2(0,16)*s,p+Vector2(-32,0)*s,p+Vector2(0,-16)*s])
-	draw_colored_polygon(corners,SOIL if fixed else CLAY)
-	draw_polyline(corners,BRANCH if fixed else SAND,1.5)
-	if fixed:
-		for side in [-1,1]: draw_rect(Rect2(p+Vector2(side*23,-1)*s,Vector2(3,3)),BRANCH)
-	for port in preload("res://scripts/editor/map_table.gd").ports_for({"kind":kind} if item.is_empty() else item):
-		var d: Vector2i=DIRECTIONS[port]
-		var v := Vector2((d.x-d.y)*30,(d.x+d.y)*15)*s
-		draw_root_surface(p,v,BRANCH,0.0)
-	if kind=="water":
-		draw_circle(p,7*s,WATER_DARK)
-		draw_circle(p-Vector2(1,2)*s,5*s,WATER)
-	if kind=="outlet":
-		draw_line(p,p-Vector2(0,22)*s,BRANCH,4*s)
-		draw_line(p-Vector2(0,22)*s,p+Vector2(-8,-30)*s,BRANCH,2*s)
-		draw_line(p-Vector2(0,22)*s,p+Vector2(8,-30)*s,BRANCH,2*s)
+	s*=grid_scale()
+	if not grouped and kind!="outlet": B1.tile(self,B1.FIXED if fixed else B1.MOVABLE,p,s)
+	var ports := preload("res://scripts/editor/map_table.gd").ports_for({"kind":kind} if item.is_empty() else item)
+	B1.root(self,p,ports,s)
+	if kind=="outlet": B1.outlet(self,p,s,1.0)

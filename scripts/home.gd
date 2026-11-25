@@ -44,9 +44,17 @@ func _ready() -> void:
 	$Menu/PixelArtButton.pressed.connect(open_pixel_art)
 	select_chapter(3)
 	menu.hide()
+	menu.visibility_changed.connect(sync_menu_music)
 	opening=load("res://scripts/opening.gd").new()
 	opening.finished.connect(func(): finish_opening(opening.elapsed >= opening.POSTER_READY_AT))
 	add_child(opening)
+
+func sync_menu_music() -> void:
+	var player: AudioStreamPlayer = $MenuMusic
+	if menu.visible:
+		if not player.playing: player.play()
+	else:
+		player.stop()
 
 func finish_opening(slide_from_poster := false) -> void:
 	if not is_instance_valid(opening): return

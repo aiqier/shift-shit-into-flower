@@ -15,6 +15,7 @@ func _initialize() -> void:
 	check(world.actions_locked() and not world.can_move(Vector2i.LEFT),"Burning is a failed attempt; ordinary moves are locked")
 	world.state.pipes[world.level.root_outlet].ports=[]
 	world.level.water_available=true
+	world.recompute() # Apply the fixture change while the defeat dialog pauses play.
 	world._process(20)
 	check(world.state.watered and world.state.fertilizer_burned and not world.state.bloomed,"Late water does not revive the dead seed")
 	world.reset_garden()

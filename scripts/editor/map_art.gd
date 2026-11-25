@@ -95,12 +95,13 @@ func draw_icon(kind: String,p: Vector2,facing := Vector2i.RIGHT) -> void:
 				for i in range(3): draw_small_ant(p+Vector2(i*10-10,lane*4),Vector2(1,0),1,0,Color.TRANSPARENT,1)
 		"nest": draw_ant_nest(p,1.0)
 		"cheese": draw_ant_cheese(p)
+		"surface_water": draw_surface_water(p,TILE*grid_scale() if icon_kind.is_empty() else Vector2(28,17))
 		"resin": draw_resin_puddle(p)
 		"mycelium": draw_mycelium(p,Color.WHITE)
 		"mushroom": draw_mushroom(p)
 		"fruit": draw_fruit(p,1.0,true)
 		"seed": draw_bean(p,1.0,false)
 		"key", "cane":
-			draw_line(p-Vector2(20,5),p+Vector2(22,5),BRANCH,5)
-			if kind=="key": draw_arc(p-Vector2(20,5),8,0,TAU,12,BRANCH,4)
-			else: draw_arc(p-Vector2(17,10),9,PI,TAU,12,BRANCH,4)
+			var texture := KEY_TEXTURE if kind=="key" else CANE_TEXTURE
+			var size := texture.get_size()*(56.0/texture.get_width())
+			draw_texture_rect(texture,Rect2((p-size*0.5).round(),size),false)

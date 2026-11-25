@@ -74,7 +74,7 @@ func _initialize() -> void:
 	check(not world.state.rival_failed and world.state.rivals[0].cell==Vector2i(5,2),"The shifted ant group holds the guard back throughout delivery")
 	world._process(world.DUNG_DELIVERY_SECONDS)
 	check(world.state.bloomed,"2.2 blooms after the ants protect the route")
-	world._process(world.END_BLOOM_DONE+0.65)
+	world._process(world.GROUND_END_FINISH)
 	check(world.next_level() and world.level.id=="shift_track_fruit","2.2 leads to 2.3")
 	check(world.state.seed==world.GameState.ABSENT and world.state.fruit_remaining==4 and world.state.fruit_fall==1,"2.3 starts with fruit already on the ground")
 	check(not world.ant_path_to(world.level.ant_cheese).is_empty() and world.fruit_ant_path().is_empty(),"The original trail goes to cheese")

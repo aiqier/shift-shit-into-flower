@@ -12,7 +12,7 @@ func draw_active_roots() -> void:
 		if level.root_region.has_point(cell): continue
 		if state.pipes[key].get("editor_kind","") in ["fixed_block","fixed_root","rock"]:
 			var p := iso(Vector2(cell),2)
-			diamond(p,SOIL,BRANCH)
+			B1.tile(self,B1.FIXED,p,grid_scale())
 	super.draw_active_roots()
 	for key in state.pipes:
 		var kind: String=state.pipes[key].get("editor_kind","")

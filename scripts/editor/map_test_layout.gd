@@ -33,6 +33,7 @@ static func build(items: Array) -> Dictionary:
 			"ant": ants.append(item.cell)
 			"mycelium": definition.mycelium_tiles.append(item.cell)
 			"rock": definition.obstacles.append(item.cell)
+			"surface_water": definition.surface_water_tiles.append(item.cell)
 			"resin": definition.resin_tiles.append(item.cell)
 			"rival": rivals.append({"cell":item.cell,"facing":item.get("facing",Vector2i.RIGHT)})
 	definition.initial_state.ant_sections=ants

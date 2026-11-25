@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/home.gd" id="1_home"]
 [ext_resource type="PackedScene" path="res://scenes/framed_poster.tscn" id="2_cover"]
@@ -8,6 +8,8 @@
 
 [ext_resource type="Font" path="res://assets/ui/fonts/reading.tres" id="5_reading"]
 [ext_resource type="Font" path="res://assets/ui/fonts/heading.tres" id="6_heading"]
+
+[ext_resource type="AudioStreamOggVorbis" path="res://assets/audio/bgm1_puzzle_duet.ogg" id="menu_music"]
 
 [sub_resource type="StyleBoxTexture" id="Wood_button"]
 texture = ExtResource("4_plank")
@@ -72,6 +74,10 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_home")
 
+[node name="MenuMusic" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("menu_music")
+autoplay = true
+
 [node name="Menu" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
@@ -118,8 +124,8 @@ offset_top = 110.0
 theme_override_colors/font_color = Color(1, 0.969, 0.647, 1)
 theme_override_constants/line_spacing = -16
 theme_override_font_sizes/font_size = 74
-text = "SHIFT
-SHIT"
+text = "shift
+shit"
 
 [node name="PixelArtButton" type="Button" parent="Menu"]
 layout_mode = 0

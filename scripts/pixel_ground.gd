@@ -1,8 +1,8 @@
 extends RefCounted
 
-const GRASS := [preload("res://assets/art_study/pixel/grass_light.png"),preload("res://assets/art_study/pixel/grass_dark.png")]
-const LEFT := preload("res://assets/art_study/pixel/grass_side_left.png")
-const RIGHT := preload("res://assets/art_study/pixel/grass_side_right.png")
+const GRASS := [preload("res://art/grass_texture_study/grass_light.png"),preload("res://art/grass_texture_study/grass_dark.png")]
+const LEFT := preload("res://art/grass_texture_study/grass_side_left.png")
+const RIGHT := preload("res://art/grass_texture_study/grass_side_right.png")
 
 static func draw(canvas: CanvasItem, origin: Vector2, half_tile: Vector2) -> void:
 	draw_sides(canvas,origin,half_tile)

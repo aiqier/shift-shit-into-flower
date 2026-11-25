@@ -36,34 +36,23 @@ func _draw() -> void:
 	draw_rect(Rect2(0,0,960,820),PIXEL_BG)
 	if level==null: return
 	draw_board(1,true)
+	draw_ground_butterfly()
+	draw_hover_action()
 	draw_hud()
 
 func draw_board(_n: int, _active: bool) -> void:
 	preload("res://scripts/pixel_ground.gd").draw(self,iso(Vector2.ZERO,1),Vector2(56,34))
 	if ending_time<0: draw_preview()
-	for depth in range(15):
-		for x in range(8):
-			var y := depth-x
-			if y<0 or y>7: continue
-			var cell := Vector2i(x,y)
-			var at := iso(Vector2(cell),1)
-			if cell in level.obstacles: rock(at)
-			if cell==level.target: draw_plant(at)
-			if cell==state.ball: draw_surface_dung()
-			if cell==state.beetle:
-				var position_on_board := beetle_push_position(at)
-				if last_step_at>=0 and state.ball_push.is_empty():
-					var progress := smoothstep(0,WALK_STEP_SECONDS,visual_clock-last_step_at)
-					position_on_board = iso(Vector2(step_from),1).lerp(at,progress)
-				draw_beetle(position_on_board)
-			draw_surface_rivals(cell)
-	if not inside(state.ball) and state.dung_delivery_age>=0: draw_dung_delivery()
+	draw_surface_objects()
 	for i in range(8):
 		label_at(iso(Vector2(i,0),1)+Vector2(16,-42),str(i+1),16,PIXEL_CREAM)
 		label_at(iso(Vector2(0,i),1)+Vector2(-46,-30),String.chr(65+i),16,PIXEL_CREAM)
 
 func draw_beetle(p: Vector2, facing := Vector2i.ZERO, rival := false) -> void:
 	draw_beetle_sprite(p,facing,rival)
+
+func beetle_pixel_scale() -> float:
+	return 2.0
 
 func draw_beetle_sprite(p: Vector2, rival_facing: Vector2i, rival: bool, _rival_pushing := false, _stride := 0.0, opacity := 1.0, rival_moving := false) -> void:
 	var facing := rival_facing if rival else state.beetle_facing
@@ -72,7 +61,7 @@ func draw_beetle_sprite(p: Vector2, rival_facing: Vector2i, rival: bool, _rival_
 	if not rival:
 		moving = not state.ball_push.is_empty() or (last_step_at>=0 and visual_clock-last_step_at<2*Beetles.WALK_FRAME_SECONDS)
 		if moving: clock = visual_clock-walk_started_at
-	Beetles.draw(self,p,DIRECTIONS.find(facing),rival,moving,clock,opacity)
+	Beetles.draw(self,p,DIRECTIONS.find(facing),rival,moving,clock,opacity,beetle_pixel_scale())
 
 func rock(p: Vector2, s: float=1.0) -> void:
 	GroundProps.draw(self,GroundProps.ROCK,p,2.0*s)
@@ -87,10 +76,12 @@ func draw_plant(at: Vector2) -> void:
 	PlantBloom.draw(self,p,grid_scale(),flower_progress()*BLOOM_SECONDS)
 
 func draw_dung_delivery() -> void:
-	var p := iso(Vector2(level.target),1)
-	var rise := smoothstep(0.0,DUNG_ABSORB_AT,state.dung_delivery_age)
-	var swallow := smoothstep(DUNG_ABSORB_AT,DUNG_ABSORB_AT+0.39,state.dung_delivery_age)
-	if swallow<0.95: draw_dung(p-Vector2(0,72*rise),1.0,state.ball_spin,1.0-swallow)
+	var ground := iso(Vector2(level.target),1)
+	if state.dung_delivery_age < DUNG_ABSORB_AT:
+		draw_dung(ground,1.0,state.ball_spin)
+		return
+	var pixel_scale := 2.0
+	BallSprite.draw_crumble(self,ground+Vector2(0,4)*pixel_scale,pixel_scale,state.dung_delivery_age-DUNG_ABSORB_AT)
 
 func outline_cell(c: Vector2i, color: Color) -> void:
 	var p := iso(Vector2(c),1)
@@ -131,6 +122,9 @@ func handle_level_navigation(event: InputEvent) -> bool:
 	return false
 
 func _unhandled_input(event: InputEvent) -> void:
+	if defeat_dialog.visible:
+		super._unhandled_input(event)
+		return
 	if handle_level_navigation(event): return
 	if event is InputEventMouseMotion:
 		hover=cell_at(event.position,1)

@@ -25,6 +25,7 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var watch_cells: Array[Vector2i] = []
 ## Extra dung rolled away by the first rival before play starts.
 @export var opening_dung := ABSENT
+@export var surface_water_tiles: Array[Vector2i] = []
 @export var resin_tiles: Array[Vector2i] = []
 @export var mycelium_tiles: Array[Vector2i] = []
 @export var ant_nest: Vector2i = ABSENT
@@ -149,10 +150,13 @@ func validate() -> PackedStringArray:
 			else:
 				var cell := rival_cells[0]+direction
 				while _inside(cell):
-					if cell in obstacles or cell in resin_tiles or cell in sections or cell in rival_cells or cell in [initial_state.get("beetle"),initial_state.get("ball"),target,ant_cheese,ant_nest]:
+					if cell in surface_water_tiles or cell in obstacles or cell in resin_tiles or cell in sections or cell in rival_cells or cell in [initial_state.get("beetle"),initial_state.get("ball"),target,ant_cheese,ant_nest]:
 						errors.append("The opening rival needs a clear path to the board edge.")
 						break
 					cell+=direction
+	for cell in surface_water_tiles:
+		if not has_mechanic("push") or not _inside(cell) or surface_water_tiles.count(cell)>1 or cell in obstacles or cell in resin_tiles or cell in mycelium_tiles or cell in sections or cell in rival_cells or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
+			errors.append("Surface water requires a free ground cell: %s" % cell)
 	for cell in mycelium_tiles:
 		if not has_mechanic("push") or not _inside(cell) or mycelium_tiles.count(cell)>1 or cell in obstacles or cell in sections or cell in resin_tiles or cell in canopy_rocks or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 			errors.append("A mycelium trap must occupy a free surface cell: %s" % cell)
@@ -209,7 +213,7 @@ func validate() -> PackedStringArray:
 			var cell := Vector2i(key.x,key.y)
 			if not sliding_roots or key.z!=2 or 1 not in active_layers or not root_region.has_point(cell):
 				errors.append("A surface rock needs a sliding block directly below the surface.")
-			if cell in obstacles or cell in sections or cell in resin_tiles or cell in mycelium_tiles or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
+			if cell in obstacles or cell in sections or cell in resin_tiles or cell in mycelium_tiles or cell in surface_water_tiles or cell in [target,seed_anchor,ant_nest,ant_cheese,initial_state.get("beetle"),initial_state.get("ball"),initial_state.get("seed")]:
 				errors.append("A linked surface rock overlaps another surface feature: %s" % cell)
 	var groups: Dictionary={}
 	for key in initial_pipes:
