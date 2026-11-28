@@ -9,6 +9,9 @@ func _ready() -> void:
 	super._ready()
 	mark_detached()
 
+func canopy_object_blocks(cell: Vector2i) -> bool:
+	return super.canopy_object_blocks(cell) or (cell in fruit_cells and not fruit_falls.has(cell))
+
 func recompute() -> void:
 	super.recompute()
 	# Sandbox testing keeps the pupa on screen rather than playing a campaign ending.

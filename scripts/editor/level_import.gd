@@ -55,6 +55,11 @@ static func connector_shape(ports: Array) -> String:
 
 static func underground(level) -> Array[Dictionary]:
 	var items: Array[Dictionary] = [item("worm",level.initial_state.worm)]
+	var body: Array=level.initial_state.get("worm_cells",[])
+	if body.size()==2:
+		items[0].worm_offsets=[Vector2i.ZERO,body[1]-body[0]]
+		items[0].worm_joined=level.initial_state.get("worm_joined",false)
+		items[0].worm_rejoined=level.initial_state.get("worm_rejoined",false)
 	for key in level.initial_pipes:
 		if key.z != 2: continue
 		var cell := Vector2i(key.x,key.y)

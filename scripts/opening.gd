@@ -18,18 +18,20 @@ const TITLE_SETTLED_AT := 0.80
 const SUBTITLE_START_AT := 0.85
 const SUBTITLE_SETTLED_AT := 2.35
 const COPY_START_AT := SUBTITLE_SETTLED_AT + 0.15
-const COPY_SETTLED_AT := COPY_START_AT + 0.9
-const SLIDE_F_AT := 3.85
-const F_SETTLED_AT := SLIDE_F_AT + 0.8
+# The emerging word travels 154 px and the released f travels 95 px.
+const LETTER_SPEED := 80.0
+const COPY_SETTLED_AT := COPY_START_AT + 154.0 / LETTER_SPEED
+const SLIDE_F_AT := COPY_SETTLED_AT + 0.45
+const F_SETTLED_AT := SLIDE_F_AT + 95.0 / LETTER_SPEED
 const FLOWER_WORD_AT := F_SETTLED_AT + 0.3
 const TITLE_DONE_AT := FLOWER_WORD_AT + 0.85
 const BOARD_AT := TITLE_DONE_AT + 0.35
 const WALK_AT := BOARD_AT + 0.45
 const PUSH_AT := WALK_AT + 0.65
 const PUSH_SECONDS := 0.66
-const PUSH_PAUSE := 0.22
-const SECOND_BOARD_AT := PUSH_AT + PUSH_SECONDS
-const CONTACT_AT := PUSH_AT + 3 * PUSH_SECONDS + 2 * PUSH_PAUSE
+const SECOND_BOARD_RISE := 0.46
+const SECOND_BOARD_AT := PUSH_AT + PUSH_SECONDS - SECOND_BOARD_RISE
+const CONTACT_AT := PUSH_AT + 3 * PUSH_SECONDS
 const BLOOM_AT := CONTACT_AT + 0.7
 const BLOOM_DONE_AT := BLOOM_AT + PlantBloom.DURATION
 const POSTER_AT := BLOOM_DONE_AT + 4.0
@@ -82,10 +84,10 @@ func lettering(word: String, x: float, y: float, size: int, color: Color) -> voi
 	draw_string(TITLE_FONT, Vector2(x, y), word, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 func draw_title() -> void:
-	const LEFT := 68.0
-	const TITLE_SIZE := 94
-	const HOOK_GAP := 6.0
-	const SIZE := 32
+	const LEFT := 92.0
+	const TITLE_SIZE := 108
+	const HOOK_GAP := 7.0
+	const SIZE := 38
 	const BASELINE := 360.0
 	var title_fade := smoothstep(TITLE_START_AT,TITLE_SETTLED_AT,elapsed)
 	var title_x := LEFT
@@ -94,29 +96,27 @@ func draw_title() -> void:
 		match part:
 			"(",")": color=EARTH
 			"f": color=PETAL
-		lettering(part,title_x,BASELINE-54.0,TITLE_SIZE,BG.lerp(color,title_fade))
+		lettering(part,title_x,BASELINE-64.0,TITLE_SIZE,BG.lerp(color,title_fade))
 		title_x+=text_width(part,TITLE_SIZE)
 		if part=="f": title_x+=HOOK_GAP
 	if elapsed<=SUBTITLE_START_AT: return
 
 	var word := text_width("shift",SIZE)
 	var gap := text_width(" ",SIZE)
-	var copy := smoothstep(COPY_START_AT,COPY_SETTLED_AT,elapsed)
-	var slide := smoothstep(SLIDE_F_AT,F_SETTLED_AT,elapsed)
+	var copy := clampf(inverse_lerp(COPY_START_AT,COPY_SETTLED_AT,elapsed),0.0,1.0)
+	var slide := clampf(inverse_lerp(SLIDE_F_AT,F_SETTLED_AT,elapsed),0.0,1.0)
 	var stem := text_width("shi",SIZE)
 	var f_width := text_width("f",SIZE)
 	var second_width := stem+text_width("t",SIZE)
 	var into_offset := second_width+gap
 	var flower_offset := into_offset+text_width("into",SIZE)+gap
-	var pushed := smoothstep(COPY_START_AT+0.15,COPY_SETTLED_AT,elapsed)
-	var second_offset := (word+gap)*pushed
-	var left := roundf(LEFT-16.0*(1.0-copy))
+	var left := roundf(lerpf(12.0,LEFT,copy))
 	var drift := smoothstep(SUBTITLE_START_AT,SUBTITLE_SETTLED_AT,elapsed)
 	var fade := smoothstep(SUBTITLE_START_AT,SUBTITLE_START_AT+1.0,elapsed)
 	lettering("shift",left,roundf(lerpf(BASELINE-34.0,BASELINE,drift)),SIZE,Color(INK,fade))
 	if copy<=0.0: return
 
-	var second := roundf(left+second_offset-5.0*pushed*(1.0-slide))
+	var second := roundf(lerpf(12.0,LEFT+word+gap-5.0,copy)+5.0*slide)
 	if slide<=0.0:
 		lettering("shift",second,BASELINE,SIZE,Color(INK,copy))
 		return
@@ -134,37 +134,39 @@ func visible_road_rows() -> int:
 	if elapsed<BOARD_AT: return 0
 	return PATCH_SIZE if elapsed<SECOND_BOARD_AT else 2*PATCH_SIZE
 
-func draw_road(start: Vector2,stride: Vector2,count: int) -> void:
+func draw_road_patch(start: Vector2,stride: Vector2,first_row: int,tint: Color) -> void:
 	var side_size := PixelGround.LEFT.get_size()*2
-	for lane in range(-1,2):
-		var edge := start+HALF_TILE*lane-Vector2(HALF_TILE.x,0)
-		draw_texture_rect(PixelGround.LEFT,Rect2(edge,side_size),false)
-	for step in range(count):
+	if first_row==0:
+		for lane in range(-1,2):
+			var edge := start+HALF_TILE*lane-Vector2(HALF_TILE.x,0)
+			draw_texture_rect(PixelGround.LEFT,Rect2(edge,side_size),false,tint)
+	for step in range(first_row,first_row+PATCH_SIZE):
 		var edge := start+stride*step+HALF_TILE
-		draw_texture_rect(PixelGround.RIGHT,Rect2(edge,side_size),false)
-	for step in range(count-1,-1,-1):
+		draw_texture_rect(PixelGround.RIGHT,Rect2(edge,side_size),false,tint)
+	for step in range(first_row+PATCH_SIZE-1,first_row-1,-1):
 		for lane in range(-1,2):
 			var centre := start+stride*step+HALF_TILE*lane
-			PixelGround.draw_tile(self,centre,HALF_TILE,step+lane+1)
+			PixelGround.draw_tile(self,centre,HALF_TILE,step+lane+1,tint)
 
 func draw_push_scene(rows: int) -> void:
 	var start := Vector2(526,586)
 	var stride := Vector2(HALF_TILE.x,-HALF_TILE.y)
-	draw_road(start,stride,rows)
 	# Row 1 is the middle of the first patch, row 4 the middle of the second.
 	var flower := start+stride*(PATCH_SIZE+1)
-	if elapsed>CONTACT_AT:
-		var source := Vector2(flower.x-flower.y*36.0/102.0,0)
-		PixelSunbeam.draw(self,source,flower,2.0,smoothstep(CONTACT_AT,BLOOM_AT,elapsed))
-	if rows>PATCH_SIZE: PlantBloom.draw(self,flower,2.0,elapsed-BLOOM_AT)
+	if rows>PATCH_SIZE:
+		var rise := smoothstep(SECOND_BOARD_AT,SECOND_BOARD_AT+SECOND_BOARD_RISE,elapsed)
+		var offset := Vector2.DOWN*roundf(64.0*(1.0-rise))
+		var tint := BG.lerp(Color.WHITE,smoothstep(0.0,0.8,rise))
+		draw_road_patch(start+offset,stride,PATCH_SIZE,tint)
+		if elapsed>CONTACT_AT:
+			var source := Vector2(flower.x-flower.y*36.0/102.0,0)
+			PixelSunbeam.draw(self,source,flower,2.0,smoothstep(CONTACT_AT,BLOOM_AT,elapsed))
+		PlantBloom.draw(self,flower+offset,2.0,elapsed-BLOOM_AT,tint)
+	draw_road_patch(start,stride,0,Color.WHITE)
 
 	var walk := smoothstep(WALK_AT,PUSH_AT,elapsed)
-	var travel := 0.0
-	var rolling := false
-	for step in range(PATCH_SIZE):
-		var begin := PUSH_AT+step*(PUSH_SECONDS+PUSH_PAUSE)
-		travel+=smoothstep(begin,begin+PUSH_SECONDS,elapsed)
-		if elapsed>begin and elapsed<begin+PUSH_SECONDS: rolling=true
+	var travel := clampf((elapsed-PUSH_AT)/PUSH_SECONDS,0.0,PATCH_SIZE)
+	var rolling := elapsed>=PUSH_AT and elapsed<CONTACT_AT
 	if elapsed<CONTACT_AT:
 		var ball := start+stride*(1.0+travel)
 		DungBall.draw(self,ball,travel*stride.length()/33.0,1.0,1.0,rolling)

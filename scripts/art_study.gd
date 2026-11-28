@@ -6,13 +6,10 @@ const MOSS := Color("777b50")
 const EARTH := Color("8b704c")
 const ART_LEVEL = preload("res://levels/art_study.tres")
 const ART_HOME := Rect2(710,39,70,28)
-var ground_art: Texture2D
 
 func _ready() -> void:
 	level=ART_LEVEL
 	super._ready()
-	if ResourceLoader.exists("res://assets/art_study/ground.png"):
-		ground_art=load("res://assets/art_study/ground.png")
 
 func target_origin(_n: int) -> Vector2:
 	return Vector2(480,282)
@@ -58,7 +55,6 @@ func draw_tree(at: Vector2) -> void:
 			draw_line(base+Vector2(side*2,-6),base+Vector2(side*10,-9),INK,0.8,true)
 
 func draw_board(_n: int, _active: bool) -> void:
-	var top := iso(Vector2.ZERO,1)-Vector2(0,18)
 	var left := iso(Vector2(0,7),1)-Vector2(36,0)
 	var right := iso(Vector2(7,0),1)+Vector2(36,0)
 	var front := iso(Vector2(7,7),1)+Vector2(0,18)
@@ -70,15 +66,9 @@ func draw_board(_n: int, _active: bool) -> void:
 		for edge in [[left,front],[front,right]]:
 			var at: Vector2=edge[0].lerp(edge[1],t)
 			draw_polyline(PackedVector2Array([at+Vector2(0,3),at+Vector2(sin(i*2.1)*5,22),at+Vector2(cos(i)*7,50)]),Color(INK,0.65),0.7,true)
-	contour(PackedVector2Array([top,right,front,left]),MOSS)
-	if ground_art!=null: draw_texture_rect(ground_art,Rect2(Vector2(left.x,top.y),Vector2(right.x-left.x,front.y-top.y)),false)
 	for depth in range(15):
-		for x in range(8):
-			var y := depth-x
-			if y<0 or y>=8: continue
-			var at := iso(Vector2(x,y),1)
-			var corners := PackedVector2Array([at-Vector2(0,18),at+Vector2(36,0),at+Vector2(0,18),at-Vector2(36,0),at-Vector2(0,18)])
-			draw_polyline(corners,Color(PAPER,0.42),0.65,true)
+		for x in range(maxi(0,depth-7),mini(7,depth)+1):
+			PixelGround.draw_tile(self,iso(Vector2(x,depth-x),1),TILE,depth)
 	if ending_time<0: draw_preview()
 	draw_surface_objects()
 
@@ -146,12 +136,8 @@ func draw_plant(at: Vector2) -> void:
 			oval(tip+dir*8*progress,Vector2(5,5)*progress,Color("b56440"))
 	oval(tip,Vector2(4,5),Color("b79a52"))
 
-func draw_preview() -> void:
-	for i in range(4):
-		var cell: Vector2i=state.beetle+DIRECTIONS[i]
-		if inside(cell) and can_move(DIRECTIONS[i]): label_at(iso(Vector2(cell),1)+Vector2(-3,5),KEYS[i],11,INK)
-
 func draw_hud() -> void:
+	draw_direction_guides(INK)
 	draw_rect(Rect2(18,16,924,76),PAPER)
 	draw_rect(Rect2(18,16,924,76),INK,false,2)
 	label_at(Vector2(38,49),"SHIFT SHIT",27,INK,HEADING_FONT)

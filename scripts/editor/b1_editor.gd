@@ -153,6 +153,10 @@ func drag_preview(kind: String) -> Control:
 	return icon
 
 func footprint(item: Dictionary) -> Array[Vector2i]:
+	if item.kind=="worm" and item.has("worm_offsets"):
+		var body: Array[Vector2i]=[]
+		for offset in item.worm_offsets: body.append(item.cell+offset)
+		return body
 	var cells: Array[Vector2i]=[item.cell]
 	var count := 3 if item.kind=="cane" else 2 if item.kind=="key" else 1
 	for i in range(1,count): cells.append(item.cell+item.get("facing",Vector2i.RIGHT)*i)
@@ -165,6 +169,9 @@ func item_at(cell: Vector2i) -> int:
 
 func can_place(data: Dictionary,cell: Vector2i) -> bool:
 	var candidate := {"kind":data.kind,"cell":cell,"facing":data.get("facing",Vector2i.RIGHT)}
+	if int(data.get("index",-1))>=0:
+		candidate=items[int(data.index)].duplicate(true)
+		candidate.cell=cell
 	for part in footprint(candidate):
 		if part.x<0 or part.y<0 or part.x>7 or part.y>7: return false
 		var occupied := item_at(part)

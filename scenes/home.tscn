@@ -9,7 +9,7 @@
 [ext_resource type="Font" path="res://assets/ui/fonts/reading.tres" id="5_reading"]
 [ext_resource type="Font" path="res://assets/ui/fonts/heading.tres" id="6_heading"]
 
-[ext_resource type="AudioStreamOggVorbis" path="res://assets/audio/bgm1_puzzle_duet.ogg" id="menu_music"]
+[ext_resource type="AudioStreamOggVorbis" path="res://assets/audio/bgm2_puzzle_ostinato_D.ogg" id="menu_music"]
 
 [sub_resource type="StyleBoxTexture" id="Wood_button"]
 texture = ExtResource("4_plank")

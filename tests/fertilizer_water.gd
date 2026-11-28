@@ -25,7 +25,7 @@ func _initialize() -> void:
 	step(Vector2i.UP)
 	world.undo_move()
 	check(not world.state.fertilizer_burned and world.state.ball==Vector2i(3,2),"Undo restores the healthy plant and dung ball")
-	slide_keys("AQAQEDADEQAQEDDE")
+	slide_keys("EDAQ")
 	world.select_layer(1)
 	world.advance_view(world.SHIFT_SECONDS)
 	world._process(world.SEED_HEARTBEAT_SECONDS+world.PLANT_STAGE_SECONDS*2)

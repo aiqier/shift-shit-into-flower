@@ -242,6 +242,16 @@ func validate() -> PackedStringArray:
 		if not has_mechanic("roots"):
 			errors.append("Sliding blocks require root mechanics.")
 		var start: Vector2i=initial_state.get("worm",ABSENT)
+		var body: Array=initial_state.get("worm_cells",[])
+		if not body.is_empty():
+			if body.size()!=2 or body[0]==body[1] or root_empty_cells!=2:
+				errors.append("A two-cell worm requires two distinct empty body cells.")
+			else:
+				if start!=body[0]: errors.append("Worm anchor must match its first body cell.")
+				if initial_state.get("worm_joined",false)!=preload("res://scripts/b1_worm_motion.gd").adjacent(body): errors.append("Worm joined state must match body adjacency.")
+				for cell in body:
+					if not cell is Vector2i or not root_region.has_point(cell) or initial_pipes.has(Vector3i(cell.x,cell.y,initial_state.get("worm_layer",2))): errors.append("Worm body cells must occupy empty region cells.")
+			if shaft!=ABSENT or worm_layers.size()!=1: errors.append("Two-cell worms currently require one underground board without lifts.")
 		var entry := sliding_lift_entry() if shaft!=ABSENT else start
 		if shaft!=ABSENT and (root_region.has_point(shaft) or (entry-shaft) not in DIRECTIONS):
 			errors.append("The lift must be beside the sliding region.")

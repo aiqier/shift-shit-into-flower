@@ -9,7 +9,7 @@ func _initialize() -> void:
 	for phase in [[0.0,0],[intro.TITLE_DONE_AT,0],[intro.BOARD_AT,3],[intro.PUSH_AT,3],[intro.SECOND_BOARD_AT,6],[intro.CONTACT_AT,6]]:
 		intro.elapsed=phase[0]
 		assert(intro.visible_road_rows()==phase[1])
-	for sample in [[0.0,"shift"],[0.4,"subtitle_fade"],[1.25,"subtitle_move"],[2.0,"subtitle_settled"],[2.95,"copy_sliding"],[3.55,"two_words"],[4.3,"slide"],[4.75,"f_settled"],[5.45,"flower_word"],[intro.TITLE_DONE_AT,"title"],[intro.BOARD_AT,"first_patch"],[intro.PUSH_AT+0.3,"first_push"],[intro.SECOND_BOARD_AT,"second_patch"],[intro.CONTACT_AT+0.2,"contact"],[intro.BLOOM_AT+0.7,"bloom"],[intro.BLOOM_DONE_AT+1,"flower_hold"],[intro.POSTER_READY_AT,"poster"]]:
+	for sample in [[0.0,"shift"],[0.4,"subtitle_fade"],[1.25,"subtitle_move"],[2.0,"subtitle_settled"],[lerpf(intro.COPY_START_AT,intro.COPY_SETTLED_AT,0.5),"copy_sliding"],[intro.COPY_SETTLED_AT,"two_words"],[lerpf(intro.SLIDE_F_AT,intro.F_SETTLED_AT,0.5),"slide"],[intro.F_SETTLED_AT,"f_settled"],[intro.FLOWER_WORD_AT+0.5,"flower_word"],[intro.TITLE_DONE_AT,"title"],[intro.BOARD_AT,"first_patch"],[intro.PUSH_AT+0.3,"first_push"],[intro.SECOND_BOARD_AT,"second_patch"],[intro.CONTACT_AT+0.2,"contact"],[intro.BLOOM_AT+0.7,"bloom"],[intro.BLOOM_DONE_AT+1,"flower_hold"],[intro.POSTER_READY_AT,"poster"]]:
 		intro.elapsed=sample[0]
 		intro.queue_redraw()
 		await process_frame

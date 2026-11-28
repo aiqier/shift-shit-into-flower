@@ -47,7 +47,8 @@ const SIZE := 8
 const RIVAL_THEFT_SECONDS := 1.35
 const TILE := Vector2(36,18)
 const PLAY_VIEW_ZOOM := 1.2
-const PLAY_VIEW_OFFSET := Vector2(480,400)*(1.0-PLAY_VIEW_ZOOM)+Vector2(0,40)
+const BOARD_SHIFT := Vector2(54,0)
+const PLAY_VIEW_OFFSET := Vector2(480,400)*(1.0-PLAY_VIEW_ZOOM)+Vector2(0,40)+BOARD_SHIFT
 const LAYER_DEPTHS := [0.0,84.0,116.0,148.0,180.0]
 const SOIL_THICKNESS := 32.0
 const DIRECTIONS := [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,1),Vector2i(1,0)]
@@ -71,7 +72,7 @@ const BLOOM := Color("ffaa00")
 const BRANCH := Color("dda15e")
 const SALMON := Color("e07a5f")
 const SLATE := Color("4a4e69")
-const ANT_INK := Color("242722")
+const SURFACE_ANT := preload("res://assets/art_study/pixel/surface_ant_walk.png")
 const CREAM := LEAF
 const MUTED := GRASS
 const SEED_FALL_SECONDS := 0.85
@@ -143,6 +144,8 @@ const WALK_STEP_SECONDS := 0.20
 var history: Array[Dictionary] = []
 var overview := false
 var slide_cells: Array[Vector3i] = []
+var root_slide_origins: Dictionary = {}
+var worm_slide_from: Array[Vector2i] = []
 var slide_direction := Vector2i.ZERO
 var slide_age := 1.0
 var slide_from := Vector2i.ZERO
@@ -165,6 +168,7 @@ var font: Font = preload("res://assets/ui/fonts/reading.tres")
 
 var defeat_dialog: Control
 var brick_slide_sound: AudioStreamPlayer
+var leaf_chew_sound: AudioStreamPlayer
 var push_sound: AudioStreamPlayer
 var sniff_sound: AudioStreamPlayer
 var clear_music: AudioStreamPlayer
@@ -184,6 +188,9 @@ func _ready() -> void:
 	brick_slide_sound=AudioStreamPlayer.new()
 	brick_slide_sound.stream=preload("res://assets/audio/brick_slide.wav")
 	add_child(brick_slide_sound)
+	leaf_chew_sound=AudioStreamPlayer.new()
+	leaf_chew_sound.stream=preload("res://assets/audio/caterpillar_leaf_chew.wav")
+	add_child(leaf_chew_sound)
 	ant_march_sound=AudioStreamPlayer.new()
 	ant_march_sound.stream=preload("res://assets/audio/ant_march.wav")
 	ant_march_sound.volume_db=-7.0
@@ -216,10 +223,13 @@ func load_level(definition: Resource) -> bool:
 	if clear_music: clear_music.stop()
 	if push_sound: push_sound.stop()
 	if brick_slide_sound: brick_slide_sound.stop()
+	if leaf_chew_sound: leaf_chew_sound.stop()
 	if ant_march_sound: ant_march_sound.stop()
 	sync_level_music()
 	history.clear()
 	slide_cells.clear()
+	root_slide_origins.clear()
+	worm_slide_from.clear()
 	cancel_surface_walk()
 	slide_age=1.0
 	ending_time=-1.0
@@ -420,9 +430,13 @@ func advance_seed_reveal(delta: float) -> void:
 func canopy_present(cell: Vector2i) -> bool:
 	return level.canopy_nodes.has(cell) and cell not in state.eaten and not state.fallen_leaves.has(cell)
 
+func canopy_object_blocks(cell: Vector2i) -> bool:
+	return cell in level.canopy_rocks or (cell==level.target and state.fruit_remaining>0 and state.fruit_fall<0.0)
+
 func canopy_step_allowed(from: Vector2i, to: Vector2i) -> bool:
 	if not canopy_present(from) or not canopy_present(to): return false
 	if level.canopy_nodes[from]!="leaf" or level.canopy_nodes[to]!="leaf": return false
+	if canopy_object_blocks(to): return false
 	return [from,to] in level.canopy_edges or [to,from] in level.canopy_edges
 
 func canopy_open(cell: Vector2i) -> bool:
@@ -497,7 +511,10 @@ func advance_canopy_run(delta: float) -> void:
 		state.caterpillar_run.elapsed=maxf(0.0,state.caterpillar_run.elapsed-CANOPY_STEP_SECONDS)
 		state.eaten.append(state.caterpillar)
 		state.caterpillar+=state.facing
-		if state.caterpillar!=state.caterpillar_run.stop: continue
+		if state.caterpillar!=state.caterpillar_run.stop:
+			if state.caterpillar_run.elapsed<CANOPY_STEP_SECONDS-0.00001:
+				leaf_chew_sound.play()
+			continue
 		state.caterpillar_run.clear()
 		state.canopy_runs_used += 1
 		settle_canopy()
@@ -562,7 +579,7 @@ func advance_view(delta: float) -> void:
 	view_progress=minf(view_progress+delta/view_duration,1.0)
 	var t := smoothstep(0.0,1.0,view_progress)
 	var zoom_target := 1.0 if overview else PLAY_VIEW_ZOOM
-	var offset_target := Vector2.ZERO if overview else PLAY_VIEW_OFFSET
+	var offset_target := BOARD_SHIFT if overview else PLAY_VIEW_OFFSET
 	if ending_time>=0:
 		zoom_target=1.8
 		var cell := state.caterpillar if state.layer==0 else level.target
@@ -578,7 +595,7 @@ func draw_view_transition() -> void:
 	if view_snapshot==null or view_progress>=1: return
 	var t := smoothstep(0.0,1.0,view_progress)
 	var slide := Vector2(0,-view_direction*view_slide_distance*t)
-	var region := Rect2(0,110,960,615)
+	var region := Rect2(96,110,864,615)
 	draw_texture_rect_region(view_snapshot,Rect2(region.position+slide,region.size),region,Color(1,1,1,1-t))
 
 func draw_layer_shift_effect() -> void:
@@ -692,12 +709,12 @@ func draw_chapter_title() -> void:
 	var number := level.title.get_slice(".",0)
 	var heading := "CHAPTER "+number
 	var tint := Color(SUN,opacity)
-	draw_string(font,Vector2(0,308),heading,HORIZONTAL_ALIGNMENT_CENTER,960,17,Color(LEAF,opacity))
-	draw_string(HEADING_FONT,Vector2(0,374),chapter,HORIZONTAL_ALIGNMENT_CENTER,960,46,tint)
+	draw_string(font,Vector2(0,304),heading,HORIZONTAL_ALIGNMENT_CENTER,960,20,Color(LEAF,opacity))
+	draw_string(HEADING_FONT,Vector2(0,374),chapter,HORIZONTAL_ALIGNMENT_CENTER,960,54,tint)
 	draw_line(Vector2(410,400),Vector2(550,400),Color(BRANCH,opacity),2)
 	var line_opacity := opacity*smoothstep(0.25,0.7,elapsed)
-	draw_string(font,Vector2(0,446),CHAPTER_LINES[chapter],HORIZONTAL_ALIGNMENT_CENTER,960,24,Color(SUN,line_opacity))
-	draw_string(font,Vector2(0,520),"ENTER / CLICK TO CONTINUE",HORIZONTAL_ALIGNMENT_CENTER,960,15,Color(LEAF,opacity))
+	draw_string(font,Vector2(0,450),CHAPTER_LINES[chapter],HORIZONTAL_ALIGNMENT_CENTER,960,28,Color(SUN,line_opacity))
+	draw_string(font,Vector2(0,520),"ENTER / CLICK TO CONTINUE",HORIZONTAL_ALIGNMENT_CENTER,960,18,Color(LEAF,opacity))
 
 func draw_sky_backdrop() -> void:
 	var width := get_viewport_rect().size.x
@@ -733,16 +750,18 @@ func draw_board(n: int, active: bool) -> void:
 			if y<0 or y>=8: continue
 			var cell := Vector2i(x,y)
 			var p := iso(Vector2(cell),n)
+			var sunlit := n==1 and ground_receives_light(cell)
+			var grass_variant := 1 if n==1 and not sunlit else depth%2
 			var light_tint := surface_light_tint(cell) if n==1 and active else Color.WHITE
 			var col: Color
-			if n==1: col=GRASS if (x+y)%2==0 else GRASS.lerp(FOREST,0.13)
+			if n==1: col=GRASS if grass_variant==0 else GRASS.lerp(FOREST,0.13)
 			else: col=SOIL if (x+y)%2==0 else SOIL.lerp(CLAY,0.16)
 			if not active: col=col.lerp(SOIL_DARK,0.82)
 			diamond(p,col*light_tint,col.lerp(SOIL_DARK,0.22))
 			if not active: continue
 			if n==1:
 				if cell in level.surface_water_tiles: draw_surface_water(p,TILE*grid_scale(),light_tint)
-				elif cell!=level.target: PixelGround.draw_tile(self,p,TILE*grid_scale(),depth,light_tint)
+				elif cell!=level.target: PixelGround.draw_tile(self,p,TILE*grid_scale(),grass_variant,Color.WHITE if sunlit else light_tint,not sunlit)
 				if cell in level.mycelium_tiles: draw_mycelium(p,light_tint)
 			else: draw_underground(cell,p,n)
 	if n==1 and active:
@@ -945,19 +964,14 @@ func draw_canopy_preview() -> void:
 		diamond(iso(Vector2(hover),0),Color(SUN,0.0),guide)
 		diamond(iso(Vector2(hover),1),Color(SUN,0.12),guide)
 	if state.pupated or not state.caterpillar_run.is_empty() or not canopy_present(state.caterpillar): return
-	var hovered_direction := canopy_click_direction(hover)
-	for i in range(4):
-		var direction: Vector2i=DIRECTIONS[i]
-		var stop := canopy_stop(direction)
-		if stop==state.caterpillar: continue
-		var first := state.caterpillar+direction
-		var cell := first
-		while cell!=stop+direction:
-			var color := Color(LEAF,0.45)
-			if direction==hovered_direction: color=SUN if cell==stop else BRANCH
-			outline_cell(cell,color)
-			cell+=direction
-		label_at(iso(Vector2(first),0)+Vector2(-3,14),KEYS[i],10,SUN)
+	if not inside(hover): return
+	var direction := canopy_click_direction(hover)
+	if direction==Vector2i.ZERO: return
+	var stop := canopy_stop(direction)
+	var cell := state.caterpillar+direction
+	while cell!=stop+direction:
+		outline_cell(cell,SUN if cell==stop else BRANCH)
+		cell+=direction
 
 func draw_canopy_seed() -> void:
 	if not level.has_mechanic("canopy") or inside(state.seed) or not inside(level.seed_anchor): return
@@ -1065,9 +1079,13 @@ func draw_surface(cell: Vector2i,p: Vector2) -> void:
 	elif float(state.fallen_rocks.get(cell,-1.0))>=1.0: draw_canopy_rock(p,grid_scale())
 	elif cell in level.obstacles and cell not in level.cane_cells and cell not in level.key_cells and cell not in level.watch_cells: rock(p,grid_scale())
 	if cell==level.target:
-		var soil_color := SOIL if state.fertilized else CLAY if state.seed==level.target else SOIL_DARK
-		diamond(p,soil_color*surface_light_tint(cell),BRANCH)
-	if cell==level.target:
+		const PLANTING_SOIL := preload("res://art/grass_texture_study/planting_soil.png")
+		const FERTILIZED_SOIL := preload("res://art/grass_texture_study/fertilized_soil.png")
+		var soil := FERTILIZED_SOIL if state.fertilized else PLANTING_SOIL
+		var tint := surface_light_tint(cell)
+		if not state.fertilized and state.seed!=level.target: tint=tint.darkened(0.17)
+		var half_tile := TILE*grid_scale()
+		draw_texture_rect(soil,Rect2(p-half_tile,half_tile*2),false,tint)
 		if state.fruit_remaining>0 and state.fruit_fall>=1.0: draw_fruit(p,float(state.fruit_remaining)/level.fruit_pieces,true)
 		if state.seed_reveal_age>=0.0: draw_seed_reveal(p)
 	if cell==state.seed:
@@ -1124,6 +1142,13 @@ const CANE_TEXTURE := preload("res://art/keepsakes/fathers_walking_cane.png")
 const KEY_TEXTURE := preload("res://art/keepsakes/old_room_key.png")
 const WATCH_TEXTURE := preload("res://art/keepsakes/chained_pocket_watch.png")
 
+func keepsake_tint(texture: Texture2D) -> Color:
+	# Lift the gold against grass and soil while retaining the pixel shading.
+	if texture==KEY_TEXTURE: return Color(1.95,1.80,1.40,1.0)
+	if texture==WATCH_TEXTURE: return Color(1.35,1.30,1.12,1.0)
+	return Color.WHITE
+
+
 func draw_keepsake(texture: Texture2D, cells: Array[Vector2i], faces_left := false) -> void:
 	var first := iso(Vector2(cells.front()),1)
 	var last := iso(Vector2(cells.back()),1)
@@ -1131,7 +1156,7 @@ func draw_keepsake(texture: Texture2D, cells: Array[Vector2i], faces_left := fal
 	var rect := Rect2(((first+last-size)*0.5).round(),size)
 	if (last.x<first.x)!=faces_left: rect.size.x=-size.x
 	if last.y<first.y: rect.size.y=-size.y
-	draw_texture_rect(texture,rect,false)
+	draw_texture_rect(texture,rect,false,keepsake_tint(texture))
 
 func draw_walking_cane() -> void:
 	draw_keepsake(CANE_TEXTURE,level.cane_cells)
@@ -1216,12 +1241,12 @@ func draw_resin_puddle(p: Vector2) -> void:
 	draw_rect(Rect2(shape*Vector2(9,-4),Vector2(4,2)*s),Color(SUN,glint))
 	draw_rect(Rect2(shape*Vector2(5,3),Vector2(3,2)*s),SAND)
 
-# Facets in units of the projected tile's half-width and half-height.
-# Keeping abs(x) + abs(y) below one leaves room for the outline inside the diamond.
+# Shell profile in beetle sprite pixels, measured from the foot anchor.
 const AMBER_SHELL := [
-	Vector2(-0.78,0.00),Vector2(-0.64,-0.25),Vector2(-0.31,-0.58),Vector2(-0.04,-0.87),
-	Vector2(0.14,-0.78),Vector2(0.48,-0.43),Vector2(0.75,-0.14),Vector2(0.76,0.10),
-	Vector2(0.44,0.45),Vector2(0.09,0.82),Vector2(-0.10,0.80),Vector2(-0.55,0.34)
+	Vector2(-23,0),Vector2(-23,-19),Vector2(-21,-25),Vector2(-14,-31),
+	Vector2(-6,-32),Vector2(12,-31),Vector2(19,-28),Vector2(23,-22),
+	Vector2(23,1),Vector2(21,6),Vector2(15,11),Vector2(7,13),
+	Vector2(-7,13),Vector2(-16,10),Vector2(-21,6)
 ]
 
 func beetle_pixel_scale() -> float:
@@ -1229,24 +1254,21 @@ func beetle_pixel_scale() -> float:
 
 func draw_beetle_in_amber(p: Vector2, rival_facing: Vector2i, amber_age: float) -> void:
 	var rise := smoothstep(0.0,AMBER_SET_SECONDS,amber_age)
-	var half_tile := iso(Vector2.RIGHT,1)-iso(Vector2.ZERO,1)
-	var shape := Transform2D(Vector2(half_tile.x,0),Vector2(0,half_tile.y*rise),p)
+	var s := beetle_pixel_scale()
+	var shape := Transform2D(Vector2(s,0),Vector2(0,s*rise),p)
 	var shell := shape*PackedVector2Array(AMBER_SHELL)
 	if rise>0.0: draw_colored_polygon(shell,Color(BLOOM,0.74))
 	var rival := rival_facing!=Vector2i.ZERO
 	var facing := rival_facing if rival else state.beetle_facing
-	var frozen_scale := minf(half_tile.x/65.0,half_tile.y/34.0)
-	var scale_factor := lerpf(beetle_pixel_scale(),frozen_scale,rise)
-	var feet := p+Vector2.DOWN*9.0*frozen_scale*rise
-	Beetles.draw(self,feet,DIRECTIONS.find(facing),rival,false,0.0,1.0,scale_factor)
+	Beetles.draw(self,p,DIRECTIONS.find(facing),rival,false,0.0,1.0,s*lerpf(1.0,0.94,rise))
 	if rise<=0.0: return
 	draw_colored_polygon(shell,Color(BLOOM,0.30))
-	draw_colored_polygon(shape*PackedVector2Array([Vector2(-0.55,0.34),Vector2(-0.10,0.80),Vector2(0.09,0.82),Vector2(0.44,0.45),Vector2(0.76,0.10),Vector2(0.34,0.26),Vector2(-0.04,0.55)]),Color(CLAY,0.53))
+	var rim := PackedVector2Array([Vector2(-23,0),Vector2(-21,6),Vector2(-16,10),Vector2(-7,13),Vector2(7,13),Vector2(15,11),Vector2(21,6),Vector2(23,1),Vector2(13,7),Vector2(1,9),Vector2(-12,7)])
+	draw_colored_polygon(shape*rim,Color(CLAY,0.55))
 	shell.append(shell[0])
-	var stroke := half_tile.x/36.0
-	draw_polyline(shell,SAND,stroke)
-	draw_polyline(shape*PackedVector2Array([Vector2(-0.52,-0.15),Vector2(-0.30,-0.42),Vector2(-0.11,-0.61)]),SUN,stroke)
-	draw_line(shape*Vector2(0.38,0.18),shape*Vector2(0.47,0.07),Color(SUN,0.72),stroke)
+	draw_polyline(shell,SAND,s)
+	draw_polyline(shape*PackedVector2Array([Vector2(-19,-20),Vector2(-15,-25),Vector2(-8,-28)]),SUN,2*s)
+	draw_line(shape*Vector2(18,-5),shape*Vector2(20,-10),Color(SUN,0.72),s)
 
 func queue_ants(sprites: Array[Dictionary]) -> void:
 	var s := grid_scale()
@@ -1348,17 +1370,12 @@ func draw_ant_step(p: Vector2, entry: Vector2, exit: Vector2, phase: float, lane
 	draw_small_ant(p+offset,heading,s,gait,cargo,opacity)
 
 func draw_small_ant(centre: Vector2, heading: Vector2, s: float, gait: float, cargo: Color, opacity: float) -> void:
-	var side := Vector2(-heading.y,heading.x)
-	var ink := Color(ANT_INK,opacity)
-	for leg in [-1,0,1]:
-		var root: Vector2=centre+heading*leg*1.5*s
-		for sign_value in [-1,1]:
-			var tip: Vector2=root+(side*sign_value*2.2+heading*gait*sign_value)*s
-			draw_line(root.round(),tip.round(),ink,1)
-	for part in [-1,0,1]:
-		var point: Vector2=centre+heading*part*2.4*s
-		var size := Vector2(3,3) if part==-1 else Vector2(2,2)
-		draw_rect(Rect2((point-size*s/2).round(),(size*s).ceil()),ink)
+	var size := Vector2(8,8)*s
+	var dest := Rect2((centre-size*0.5).round(),size)
+	if heading.x<0: dest.size.x=-dest.size.x
+	if heading.y<0: dest.size.y=-dest.size.y
+	var frame_x := 0 if gait>=0 else 8
+	draw_texture_rect_region(SURFACE_ANT,dest,Rect2(frame_x,0,8,8),Color(1,1,1,opacity))
 	if cargo.a>0.0:
 		var piece := (centre-heading*2*s-Vector2(1,3)*s).round()
 		draw_rect(Rect2(piece,Vector2(3,3)*s),Color(cargo,opacity))
@@ -1435,11 +1452,11 @@ func draw_bean(p: Vector2, s := 1.0, germinate := true) -> void:
 	if state.watered and not state.fertilizer_burned and state.plant_growth<1.0:
 		var phase := fposmod(visual_clock,0.85)
 		beat+=0.13*exp(-pow((phase-0.12)/0.065,2))+0.07*exp(-pow((phase-0.30)/0.075,2))
-	var shape := Transform2D(Vector2(s*beat,0),Vector2(0,s*beat),p)
-	var heart := PackedVector2Array([Vector2(0,-5),Vector2(-3,-8),Vector2(-7,-8),Vector2(-10,-5),Vector2(-10,-1),Vector2(-6,3),Vector2(0,8),Vector2(6,3),Vector2(10,-1),Vector2(10,-5),Vector2(7,-8),Vector2(3,-8)])
-	draw_colored_polygon(shape*heart,CLAY if state.fertilizer_burned else Color("943e3c"))
-	draw_colored_polygon(shape*PackedVector2Array([Vector2(0,-3),Vector2(-3,-6),Vector2(-6,-6),Vector2(-8,-4),Vector2(-8,-1),Vector2(-4,2),Vector2(0,6),Vector2(5,1),Vector2(7,-2),Vector2(6,-5),Vector2(3,-6)]),SAND if state.fertilizer_burned else SALMON)
-	draw_rect(Rect2(p+Vector2(-6,-5)*s*beat,Vector2(3,2)*s*beat),BRANCH if state.fertilizer_burned else Color("f4b09a"))
+	const SEED := preload("res://art/plant_bloom_study/heart_seed.png")
+	const WILTED := preload("res://art/plant_bloom_study/heart_seed_wilted.png")
+	var texture := WILTED if state.fertilizer_burned else SEED
+	var size := texture.get_size()*s*beat
+	draw_texture_rect(texture,Rect2((p-size*0.5).round(),size),false)
 
 func plant_height() -> float:
 	var watered := smoothstep(0.0,1.0,state.plant_growth)
@@ -1450,6 +1467,11 @@ func draw_plant(p: Vector2) -> void:
 	var s := grid_scale()
 	if state.plant_growth>=2.0 and not state.fertilizer_burned:
 		PlantBloom.draw(self,p,s,flower_progress()*BLOOM_SECONDS)
+		return
+	if state.plant_growth>0.0 and not state.fertilizer_burned:
+		var seed_size := 1.0-smoothstep(0.0,1.0,state.plant_growth)
+		if seed_size>0.1: draw_bean(p,s*seed_size,false)
+		PlantBloom.draw_growth(self,p,s,state.plant_growth)
 		return
 	var water_growth := smoothstep(0.0,1.0,state.plant_growth)
 	var light_growth := smoothstep(1.0,2.0,state.plant_growth)
@@ -1493,26 +1515,29 @@ func draw_plant_bud(tip: Vector2, s: float) -> void:
 func seed_root_pulse(key: Vector3i) -> float:
 	if not state.seed_connected.has(key): return 0.0
 	# A slow, smooth contraction once every 1.3 seconds.
-	return (0.5-0.5*cos(visual_clock*TAU/1.3))*3.0
+	return 0.5-0.5*cos(visual_clock*TAU/1.3)
 
 func root_port_vector(port: int) -> Vector2:
 	var d: Vector2i=DIRECTIONS[port]
 	return Vector2((d.x-d.y)*TILE.x,(d.x+d.y)*TILE.y)*(0.48 if level.sliding_roots else 0.92)*grid_scale()
 
-func draw_root_water(from: Vector2, to: Vector2, offset: float) -> void:
+func draw_root_water(from: Vector2, to: Vector2, offset: float, pulse: float) -> void:
 	var s := grid_scale()
-	draw_line(from.round(),to.round(),WATER_DARK.lerp(WATER,0.3),2.5*s)
+	var width := (1.5+pulse)*s
+	draw_line(from.round(),to.round(),WATER_DARK.lerp(WATER,0.3),width)
 	if not state.watered: return
 	# Neighbouring half segments share one phase so a glint crosses the join.
 	var head := fposmod(visual_clock*3.1-offset,2.4)
 	var front := minf(head,1.0)
 	var back := clampf(head-0.42,0.0,1.0)
 	if front>back:
-		draw_line(from.lerp(to,back).round(),from.lerp(to,front).round(),WATER,2.5*s)
+		draw_line(from.lerp(to,back).round(),from.lerp(to,front).round(),WATER,width)
 		var highlight := maxf(back,front-0.12)
 		draw_line(from.lerp(to,highlight).round(),from.lerp(to,front).round(),WATER.lerp(SUN,0.4),s)
 
 func sliding_cell_position(cell: Vector2i, n: int) -> Vector2:
+	if slide_age<1.0 and root_slide_origins.has(Vector3i(cell.x,cell.y,n)):
+		return Vector2(root_slide_origins[Vector3i(cell.x,cell.y,n)]).lerp(Vector2(cell),smoothstep(0.0,1.0,slide_age))
 	if slide_age<1.0 and Vector3i(cell.x,cell.y,n) in slide_cells:
 		return Vector2(cell)-Vector2(slide_direction)*(1.0-smoothstep(0.0,1.0,slide_age))
 	if level.sliding_roots and slide_age<1.0 and cell==slide_to and n==state.worm_layer:
@@ -1527,7 +1552,7 @@ func draw_underground(cell: Vector2i,p: Vector2,n: int) -> void:
 		draw_water_tile(p)
 		return
 	if level.sliding_roots and level.root_region.has_point(cell):
-		B1.tile(self,B1.BASE if state.pipes.has(key) else B1.SLOT,p,s)
+		if not state.pipes.has(key): B1.tile(self,B1.SLOT,p,s)
 	elif cell==level.shaft and level.sliding_roots:
 		draw_lift_hole(p)
 	if cell==level.shaft and not level.sliding_roots:
@@ -1583,11 +1608,8 @@ func draw_ant_burrow() -> void:
 			centre+=heading.orthogonal()*lane*2.4*s
 			var opacity := smoothstep(0,10*s,at)*(1.0-smoothstep(length-14*s,length,at))
 			var facing := heading if lane<0 else -heading
-			var sheet := B1.ANT_NE if facing.y<0 else B1.ANT_SE
-			var frame := int(visual_clock/0.17+i)%2
-			var dest := Rect2(centre-Vector2(10,8)*s,Vector2(20,16)*s)
-			if facing.x<0: dest.size.x=-dest.size.x
-			draw_texture_rect_region(sheet,dest,Rect2(frame*20,0,20,16),Color(1,1,1,opacity))
+			var gait := 1.0 if int(visual_clock/0.17+i)%2==0 else -1.0
+			draw_small_ant(centre,facing,s,gait,Color.TRANSPARENT,opacity)
 	B1.tile(self,B1.HOLE_FRONT,points[0],s)
 	B1.tile(self,B1.HOLE_FRONT,sink,s)
 
@@ -1640,13 +1662,14 @@ func draw_active_roots() -> void:
 		var peer := vertical_peer(key)
 		if state.pipes.has(peer) and peer.z>state.layer:
 			draw_down_root_port(p,color,scale_factor)
-		B1.root(self,p,state.pipes[key].ports,scale_factor*(1.0 if level.sliding_roots else 1.9)*(1.0+pulse*0.012))
+		B1.root(self,p,state.pipes[key].ports,scale_factor*(1.0 if level.sliding_roots else 1.9),pulse)
 	# The narrow streams sit above the bark and below raised sockets and labels.
 	for key in state.pipes:
 		if key.z!=state.layer: continue
 		var p := iso(sliding_cell_position(Vector2i(key.x,key.y),state.layer),state.layer)
 		var wet := state.wet.has(key)
 		var color := BRANCH.lerp(CLAY,0.35) if wet else BRANCH
+		var pulse := seed_root_pulse(key)
 		var flow_offset := 2.0*int(state.wet.get(key,0))
 		if wet:
 			for port: int in state.pipes[key].ports:
@@ -1655,9 +1678,9 @@ func draw_active_roots() -> void:
 				var joined: bool=3-port in state.pipes.get(next,{}).get("ports",[])
 				var end := p+root_port_vector(port)*(1.0 if joined else 0.84)
 				if joined and int(state.wet.get(next,state.wet[key]+1))<state.wet[key]:
-					draw_root_water(end,p,flow_offset-1.0)
+					draw_root_water(end,p,flow_offset-1.0,pulse)
 				else:
-					draw_root_water(p,end,flow_offset)
+					draw_root_water(p,end,flow_offset,pulse)
 		if state.pipes[key].get("surface_rock",false):
 			draw_linked_rock(p+Vector2(0,-7)*scale_factor,0.65*scale_factor)
 		if key==level.water_source:
@@ -1665,16 +1688,24 @@ func draw_active_roots() -> void:
 		if key==level.root_outlet and state.root_growth>0:
 			var start := p-Vector2(0,24)*scale_factor
 			var tip := p-Vector2(0,24*(1-state.root_growth))*scale_factor
-			B1.outlet(self,p,scale_factor,state.root_growth)
+			B1.outlet(self,p,scale_factor,state.root_growth,pulse)
 			if wet and state.root_growth>=1.0:
-				draw_root_water(tip,start,flow_offset)
+				draw_root_water(tip,start,flow_offset,pulse)
 			label_at(p+Vector2(12,-20)*scale_factor,"TO SEED",10,color)
 		var peer := vertical_peer(key)
 		if state.pipes.has(peer): draw_root_port(p,peer,color,scale_factor)
 	if state.worm_layer==state.layer:
-		var at := Vector2(state.worm)
-		if level.sliding_roots and slide_age<1.0: at=Vector2(slide_to).lerp(Vector2(slide_from),smoothstep(0.0,1.0,slide_age))
-		draw_worm(iso(at,state.layer))
+		if state.worm_cells.size()==2:
+			var positions: Array[Vector2]=[]
+			for i in range(2):
+				var at := Vector2(state.worm_cells[i])
+				if slide_age<1.0 and worm_slide_from.size()==2: at=Vector2(worm_slide_from[i]).lerp(at,smoothstep(0.0,1.0,slide_age))
+				positions.append(iso(at,state.layer))
+			B1.worm(self,positions,state.worm_joined,state.worm_rejoined,visual_clock,grid_scale())
+		else:
+			var at := Vector2(state.worm)
+			if level.sliding_roots and slide_age<1.0: at=Vector2(slide_to).lerp(Vector2(slide_from),smoothstep(0.0,1.0,slide_age))
+			draw_worm(iso(at,state.layer))
 
 func draw_down_root_port(p: Vector2, color: Color, scale_factor: float) -> void:
 	var opening := p+Vector2(0,7)*scale_factor
@@ -1705,15 +1736,58 @@ func draw_root_port(p: Vector2, peer: Vector3i, color: Color, scale_factor: floa
 	draw_polyline(PackedVector2Array([socket+Vector2(-2,1)*scale_factor,socket+Vector2(0,-1)*scale_factor,socket+Vector2(2,1)*scale_factor]),color,scale_factor)
 	label_at(socket+Vector2(10,2)*scale_factor,"UP "+str(peer.z+1),10,color)
 
+func direction_buttons_visible() -> bool:
+	return not overview and ending_time<0 and view_progress>=1.0 and chapter_time<=0
+
+func direction_button_rect(direction: Vector2i) -> Rect2:
+	var middle := Vector2.ONE*(SIZE-1)*0.5
+	var transform := board_transform()
+	var center := transform*iso(middle,state.layer)
+	var step := transform*iso(middle+Vector2(direction),state.layer)-center
+	var at := (center+step*(SIZE*0.8)).round()
+	if step.y>0: at.y+=SOIL_THICKNESS
+	return Rect2(at-Vector2(40,31),Vector2(80,62))
+
+func click_direction_button(position: Vector2) -> bool:
+	if not direction_buttons_visible(): return false
+	for direction: Vector2i in DIRECTIONS:
+		if direction_button_rect(direction).has_point(position):
+			cancel_surface_walk()
+			move_actor(direction)
+			queue_redraw()
+			return true
+	return false
+
+func draw_direction_guides(tint: Color) -> void:
+	if not direction_buttons_visible(): return
+	var mouse := get_local_mouse_position()
+	for i in DIRECTIONS.size():
+		var direction: Vector2i=DIRECTIONS[i]
+		var rect := direction_button_rect(direction)
+		var hot := rect.has_point(mouse)
+		draw_rect(rect,Color(tint,0.25 if hot else 0.08))
+		draw_rect(rect,Color(tint,1.0 if hot else 0.55),false,3 if hot else 1)
+		draw_string(font,rect.position+Vector2(0,23),KEYS[i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,21,tint)
+		var at := rect.get_center()+Vector2(0,12)
+		var forward := (iso(Vector2(direction),state.layer)-iso(Vector2.ZERO,state.layer)).normalized()
+		var side := forward.orthogonal()
+		var tip := at+forward*21
+		var neck := tip-forward*13
+		draw_line(at-forward*21,neck+forward*2,tint,4)
+		draw_colored_polygon(PackedVector2Array([tip,neck+side*8,neck-side*8]),tint)
+
 func draw_hud() -> void:
+	draw_direction_guides(SUN)
 	draw_rect(Rect2(0,0,960,115),FOREST_DEEP)
 	label_at(Vector2(24,30),"SHIFT SHIT",21,CREAM,HEADING_FONT)
 	draw_level_selector()
 	for i in range(level.active_layers.size()):
 		var n: int=level.active_layers[i]
-		var p := Vector2(24+i*layer_button_width(),48)
-		draw_rect(Rect2(p,Vector2(layer_button_width()-8,29)),FOREST if n==state.layer else SOIL_DARK)
-		label_at(p+Vector2(9,19),NAMES[n],12,CREAM if n==state.layer else MUTED)
+		var rect := layer_button_rect(i)
+		var active := n==state.layer
+		draw_rect(rect,FOREST if active else SOIL_DARK)
+		if active: draw_rect(Rect2(rect.position,Vector2(3,rect.size.y)),SUN)
+		draw_string(font,rect.position+Vector2(0,rect.size.y*0.5+5),NAMES[n],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,16,SUN if active else CREAM)
 	var facts: Dictionary=LevelGoals.facts(level,state,ground_receives_light(level.target))
 	for i in range(level.plant_requirements.size()):
 		var requirement: String=level.plant_requirements[i]
@@ -1757,8 +1831,10 @@ func draw_hud() -> void:
 	label_at(Vector2(24,791),"SHIFT: layer   %s: select   %s   Z: undo   R: reset   V: overview" % ["/".join(layer_keys),click_hint],12,MUTED)
 	label_at(Vector2(24,810),"Moves: %d   |   PAGE UP / DOWN: levels   |   R restarts the current level" % state.moves,11,MUTED)
 
-func layer_button_width() -> float:
-	return 920.0/level.active_layers.size()
+func layer_button_rect(index: int) -> Rect2:
+	const BUTTON_SIZE := Vector2(60,52)
+	var center_y := 420.0+(index-(level.active_layers.size()-1)*0.5)*(BUTTON_SIZE.y+8.0)
+	return Rect2(Vector2(18,center_y-BUTTON_SIZE.y*0.5),BUTTON_SIZE)
 
 func draw_level_selector() -> void:
 	var index := level_index()
@@ -1804,6 +1880,61 @@ func actor_cell() -> Vector2i:
 	if state.layer==1: return state.beetle
 	return state.worm
 
+# UI targets come from the same atomic plan used by keyboard movement.
+var exchange_hover_position := Vector2.INF
+
+func two_cell_worm_targets() -> Array[Dictionary]:
+	var targets: Array[Dictionary]=[]
+	if state.layer<2 or state.layer!=state.worm_layer or not level.sliding_roots or state.worm_cells.size()!=2: return targets
+	for direction in DIRECTIONS:
+		var plan := two_cell_worm_plan(direction)
+		if plan.is_empty(): continue
+		for transfer in plan.moves:
+			targets.append({"cell":transfer.from,"other":transfer.to,"direction":direction})
+	return targets
+
+func underground_click_direction(cell: Vector2i) -> Vector2i:
+	if state.worm_cells.size()==2:
+		for target in two_cell_worm_targets():
+			if target.cell==cell: return target.direction
+		return Vector2i.ZERO
+	return (cell-state.worm).sign()
+
+func underground_exchange_targets() -> Array[Dictionary]:
+	if state.worm_cells.size()==2: return two_cell_worm_targets()
+	var targets: Array[Dictionary]=[]
+	if state.layer<2 or state.layer!=state.worm_layer or not level.sliding_roots: return targets
+	for direction in DIRECTIONS:
+		var cell: Vector2i=state.worm+direction
+		if can_move(direction) and state.pipes.has(Vector3i(cell.x,cell.y,state.layer)):
+			targets.append({"cell":cell,"other":state.worm,"direction":direction})
+	return targets
+
+func exchange_arrow_center(target: Dictionary) -> Vector2:
+	return (iso(Vector2(target.cell),state.layer)+iso(Vector2(target.other),state.layer))*0.5
+
+func underground_direction_at(position: Vector2) -> Vector2i:
+	var local := board_transform().affine_inverse()*position
+	var closest := 13.0*grid_scale()
+	var direction := Vector2i.ZERO
+	for target in underground_exchange_targets():
+		var d := local.distance_to(exchange_arrow_center(target))
+		if d<closest:
+			closest=d
+			direction=target.direction
+	if direction!=Vector2i.ZERO: return direction
+	var cell := cell_at(position,state.layer)
+	for target in underground_exchange_targets():
+		if target.cell==cell: return target.direction
+	return Vector2i.ZERO
+
+func underground_exchange_hints(direction: Vector2i) -> Array[Dictionary]:
+	var hints: Array[Dictionary]=[]
+	if direction==Vector2i.ZERO: return hints
+	for target in underground_exchange_targets():
+		if target.direction==direction: hints.append(target)
+	return hints
+
 func draw_preview() -> void:
 	if actions_locked(): return
 	if state.layer==0:
@@ -1814,20 +1945,7 @@ func draw_preview() -> void:
 	if state.layer>=2 and state.layer!=state.worm_layer:
 		label_at(Vector2(260,580),"Worm is on layer %d. Bring it to the lift first." % (state.worm_layer+1),14,MUTED)
 		return
-	if state.layer==0 and state.pupated: return
-	for i in range(4):
-		var c: Vector2i=actor_cell()+DIRECTIONS[i]
-		if not inside(c): continue
-		if sliding_floor and c==level.shaft:
-			if can_move(DIRECTIONS[i]): label_at(iso(Vector2(c),state.layer)+Vector2(-3,4),KEYS[i],10,SUN)
-			continue
-		if sliding_floor and not level.root_region.has_point(c): continue
-		var color := LEAF if can_move(DIRECTIONS[i]) and not (state.layer==1 and c in level.surface_water_tiles) else SALMON
-		outline_cell(c,color)
-		label_at(iso(Vector2(c),state.layer)+Vector2(-3,12),KEYS[i],10,SUN)
-		if state.layer==1 and c==state.ball and hover==c:
-			var landing: Vector2i=c+DIRECTIONS[i]
-			if inside(landing): outline_cell(landing,SALMON if landing in level.surface_water_tiles else color)
+	if sliding_floor: return
 	if inside(hover): outline_cell(hover,LEAF if click_cell_available(hover) else SALMON)
 
 func hover_action(cell: Vector2i) -> HoverAction:
@@ -1840,6 +1958,14 @@ func hover_action(cell: Vector2i) -> HoverAction:
 
 func draw_hover_action() -> void:
 	if not inside(hover) or overview or view_progress<1.0 or ending_time>=0 or chapter_time>0 or actions_locked(): return
+	if state.layer>=2 and level.sliding_roots:
+		if not exchange_hover_position.is_finite(): return
+		var direction := underground_direction_at(exchange_hover_position)
+		for target in underground_exchange_hints(direction):
+			var centre := exchange_arrow_center(target)
+			var forward := (iso(Vector2(target.cell),state.layer)-iso(Vector2(target.other),state.layer)).normalized()
+			draw_exchange_arrow(centre,forward,maxf(1.0,grid_scale()))
+		return
 	var frame := int(visual_clock/0.16)%4
 	var action := hover_action(hover)
 	var target := hover
@@ -1857,6 +1983,15 @@ func draw_hover_action() -> void:
 	var frame_size := Vector2(28,20)
 	var dest := Rect2((centre-frame_size*scale_factor*0.5).round(),frame_size*scale_factor)
 	draw_texture_rect_region(HOVER_ACTIONS,dest,Rect2(Vector2(28*action,20*frame),frame_size))
+
+func draw_exchange_arrow(centre: Vector2, forward: Vector2, pixel: float) -> void:
+	var side := forward.orthogonal()
+	var points := PackedVector2Array()
+	for vertex: Vector2 in [Vector2(-12,0),Vector2(-5,-5),Vector2(-5,-2),Vector2(5,-2),Vector2(5,-5),Vector2(12,0),Vector2(5,5),Vector2(5,2),Vector2(-5,2),Vector2(-5,5)]:
+		points.append((centre+(forward*vertex.x+side*vertex.y)*pixel).round())
+	draw_colored_polygon(points,SUN)
+	points.append(points[0])
+	draw_polyline(points,SOIL_DARK,pixel)
 
 func draw_push_arrow(centre: Vector2, forward: Vector2, pixel: float) -> void:
 	var advanced := int(visual_clock/0.28)%2==1
@@ -1878,7 +2013,7 @@ func click_cell_available(cell: Vector2i) -> bool:
 			return distance(cell,state.beetle)==1 and can_move(cell-state.beetle)
 		return not surface_route_to(cell).is_empty()
 	var delta := cell-actor_cell()
-	var direction := canopy_click_direction(cell) if state.layer==0 else Vector2i(signi(delta.x),signi(delta.y))
+	var direction := canopy_click_direction(cell) if state.layer==0 else underground_click_direction(cell) if state.layer>=2 else Vector2i(signi(delta.x),signi(delta.y))
 	return direction!=Vector2i.ZERO and can_move(direction)
 
 func distance(a: Vector2i,b: Vector2i) -> int:
@@ -2096,6 +2231,33 @@ func linked_root_slide(cell: Vector2i,direction: Vector2i) -> Dictionary:
 	while far+offset in cells: far+=offset
 	return {"cells":cells,"worm":Vector2i(far.x,far.y)}
 
+func two_cell_worm_plan(delta: Vector2i) -> Dictionary:
+	return preload("res://scripts/b1_worm_motion.gd").plan(level.root_region,state.pipes,state.layer,state.worm_cells,state.worm_joined,delta)
+
+func apply_two_cell_worm(delta: Vector2i) -> void:
+	var plan := two_cell_worm_plan(delta)
+	var old_joined: bool=state.worm_joined
+	slide_cells.clear()
+	root_slide_origins.clear()
+	worm_slide_from.assign(state.worm_cells)
+	var moved: Dictionary={}
+	for transfer in plan.moves:
+		var source := Vector3i(transfer.from.x,transfer.from.y,state.layer)
+		var destination := Vector3i(transfer.to.x,transfer.to.y,state.layer)
+		moved[destination]=state.pipes[source]
+		root_slide_origins[destination]=transfer.from
+	for transfer in plan.moves: state.pipes.erase(Vector3i(transfer.from.x,transfer.from.y,state.layer))
+	for key in moved:
+		state.pipes[key]=moved[key]
+		slide_cells.append(key)
+	state.worm_cells.assign(plan.worm_cells)
+	state.worm_joined=plan.joined
+	if not old_joined and state.worm_joined: state.worm_rejoined=true
+	state.worm=state.worm_cells[0]
+	slide_age=0.0
+	brick_slide_sound.play()
+	state.message="The worm split automatically around the obstacle." if old_joined and not state.worm_joined else "The two halves joined automatically." if not old_joined and state.worm_joined else "Slide the roots into the worm's empty cells."
+
 func can_move(delta: Vector2i) -> bool:
 	if slide_age<1.0 or ending_time>=0 or state.layer not in level.active_layers: return false
 	if actions_locked(): return false
@@ -2106,6 +2268,8 @@ func can_move(delta: Vector2i) -> bool:
 	if state.layer>=2 and not level.has_mechanic("roots"): return false
 	if distance(delta,Vector2i.ZERO)!=1: return false
 	if state.layer>=2 and state.worm_layer!=state.layer: return false
+	if state.layer>=2 and level.sliding_roots and state.worm_cells.size()==2:
+		return not two_cell_worm_plan(delta).is_empty()
 	var next := actor_cell()+delta
 	if not inside(next): return false
 	if state.layer>=2 and level.sliding_roots:
@@ -2201,6 +2365,8 @@ func advance_surface_walk(delta: float) -> void:
 	if actions_locked(): cancel_surface_walk()
 
 func undo_move() -> void:
+	root_slide_origins.clear()
+	worm_slide_from.clear()
 	slide_cells.clear()
 	cancel_surface_walk()
 	if history.is_empty(): return
@@ -2212,6 +2378,7 @@ func undo_move() -> void:
 	if clear_music: clear_music.stop()
 	if push_sound: push_sound.stop()
 	if brick_slide_sound: brick_slide_sound.stop()
+	if leaf_chew_sound: leaf_chew_sound.stop()
 	ending_time=-1.0
 	level_complete=false
 	completion_age=0.0
@@ -2241,6 +2408,7 @@ func move_actor(delta: Vector2i) -> void:
 	if state.layer==0:
 		state.facing=delta
 		state.caterpillar_run={"stop":canopy_stop(delta),"elapsed":0.0}
+		leaf_chew_sound.play()
 		return
 	elif state.layer==1:
 		var next := state.beetle+delta
@@ -2275,6 +2443,10 @@ func move_actor(delta: Vector2i) -> void:
 			state.resin_trap_age=0.0
 			state.message="Trapped in amber. Undo or restart."
 	else:
+		if level.sliding_roots and state.worm_cells.size()==2:
+			apply_two_cell_worm(delta)
+			finish_step()
+			return
 		var destination := state.worm+delta
 		if level.sliding_roots and state.worm!=level.shaft and destination!=level.shaft:
 			var old := Vector3i(state.worm.x,state.worm.y,state.layer)
@@ -2495,19 +2667,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif event.keycode==KEY_R: reset_garden()
 		return
 	if event is InputEventMouseMotion:
+		exchange_hover_position=event.position
 		hover=cell_at(event.position,state.layer)
 		queue_redraw()
-	if event is InputEventMouseButton and event.pressed:
-		if Rect2(24,48,920,29).has_point(event.position) and event.button_index==MOUSE_BUTTON_LEFT:
-			select_layer(level.active_layers[clampi(int((event.position.x-24)/layer_button_width()),0,level.active_layers.size()-1)])
-		elif event.button_index==MOUSE_BUTTON_LEFT and view_progress>=1 and not overview and event.position.y>115 and event.position.y<725:
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if click_direction_button(event.position): return
+		if level.active_layers.size()>1:
+			for i in level.active_layers.size():
+				if layer_button_rect(i).has_point(event.position):
+					select_layer(level.active_layers[i])
+					return
+		if view_progress>=1 and not overview and event.position.y>115 and event.position.y<725:
 			var cell := cell_at(event.position,state.layer)
 			if inside(cell):
 				if state.layer==1:
 					click_surface(cell)
 				else:
 					var delta := cell-actor_cell()
-					var direction := canopy_click_direction(cell) if state.layer==0 else Vector2i(signi(delta.x),signi(delta.y))
+					var direction := canopy_click_direction(cell) if state.layer==0 else underground_direction_at(event.position) if state.layer>=2 and level.sliding_roots else underground_click_direction(cell) if state.layer>=2 else Vector2i(signi(delta.x),signi(delta.y))
 					if direction!=Vector2i.ZERO: move_actor(direction)
 		queue_redraw()
 	if not event is InputEventKey or not event.pressed or event.echo: return
@@ -2566,6 +2743,5 @@ func draw_beetle_sprite(p: Vector2, rival_facing: Vector2i, rival: bool, rival_p
 		draw_polyline(PackedVector2Array([tip-forward*4-side*3,tip,tip-forward*4+side*3]),Color(SUN,opacity),grid_scale())
 
 func draw_worm(p: Vector2) -> void:
-	var s := grid_scale()*0.68
-	var frame := int(visual_clock/0.33)%2
-	draw_texture_rect_region(B1.WORM,Rect2((p-Vector2(54,27)*s).round(),Vector2(108,54)*s),Rect2(frame*108,0,108,54))
+	var positions: Array[Vector2]=[p]
+	B1.worm(self,positions,false,false,visual_clock,grid_scale())

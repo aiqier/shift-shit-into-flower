@@ -8,7 +8,7 @@ const PIXEL_HOME := Rect2(772,14,166,40)
 const PIXEL_UNDO := Rect2(22,768,120,36)
 const PIXEL_RESET := Rect2(154,768,120,36)
 func target_origin(_n: int) -> Vector2:
-	return Vector2(480,162)
+	return Vector2(500,162)
 
 func iso(cell: Vector2, _n: int) -> Vector2:
 	return target_origin(1)+Vector2((cell.x-cell.y)*56,(cell.x+cell.y)*34)
@@ -90,9 +90,6 @@ func outline_cell(c: Vector2i, color: Color) -> void:
 
 func draw_preview() -> void:
 	if actions_locked() or ground_motion_active(): return
-	for i in range(4):
-		var cell: Vector2i=state.beetle+DIRECTIONS[i]
-		if inside(cell) and can_move(DIRECTIONS[i]): label_at(iso(Vector2(cell),1)+Vector2(-4,18),KEYS[i],14,PIXEL_CREAM)
 	if inside(hover): outline_cell(hover,PIXEL_GOLD if click_cell_available(hover) else Color("b56645"))
 
 func panel(rect: Rect2, title: String) -> void:
@@ -102,6 +99,7 @@ func panel(rect: Rect2, title: String) -> void:
 	label_at(rect.position+Vector2(14,25),title,16,PIXEL_CREAM)
 
 func draw_hud() -> void:
+	draw_direction_guides(PIXEL_CREAM)
 	label_at(Vector2(22,33),"SHIFT SHIT",25,PIXEL_CREAM,HEADING_FONT)
 	label_at(Vector2(22,56),"1 / ART STUDY",14,PIXEL_GOLD)
 	label_at(Vector2(422,32),"MOVES  %02d" % state.moves,15,PIXEL_CREAM)
@@ -132,6 +130,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index==MOUSE_BUTTON_LEFT and ending_time<0 and event.position.y>64 and event.position.y<756:
+			if click_direction_button(event.position): return
 			var cell := cell_at(event.position,1)
 			if inside(cell): click_surface(cell)
 		return

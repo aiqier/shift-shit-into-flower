@@ -34,6 +34,9 @@ static func build(layer: String,items: Array,names: Dictionary) -> String:
 			for port in ports_for(item): ports.append(KEYS[port])
 			text+="（"+"、".join(ports)+"）"
 		cells[item.cell]=(str(cells[item.cell])+" + " if cells.has(item.cell) else "")+text
+		if item.kind=="worm" and item.get("worm_offsets",[]).size()==2:
+			cells[item.cell]+="（两节）"
+			cells[item.cell+item.worm_offsets[1]]="蚯蚓第二节"
 	var lines := PackedStringArray([
 		"图层："+layer+"（8×8）",
 		"方向：Q=左上，E=右上，A=左下，D=右下；"+("叶子 / 树枝括号内为连接方向；同格物件用 + 分隔。" if layer=="T1" else "根系括号内为接口方向。"),

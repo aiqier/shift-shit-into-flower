@@ -90,7 +90,7 @@ func draw_icon(kind: String,p: Vector2,facing := Vector2i.RIGHT) -> void:
 		"ball","opening_dung": BallSprite.draw(self,p+Vector2(0,4)*pixel_scale,0.0,pixel_scale/2)
 		"ant":
 			if not icon_kind.is_empty():
-				poly([p+Vector2(0,-14),p+Vector2(28,0),p+Vector2(0,14),p+Vector2(-28,0)],GRASS)
+				PixelGround.draw_tile(self,p,Vector2(28,14),0)
 			for lane in [-1,1]:
 				for i in range(3): draw_small_ant(p+Vector2(i*10-10,lane*4),Vector2(1,0),1,0,Color.TRANSPARENT,1)
 		"nest": draw_ant_nest(p,1.0)
@@ -104,4 +104,4 @@ func draw_icon(kind: String,p: Vector2,facing := Vector2i.RIGHT) -> void:
 		"key", "cane":
 			var texture := KEY_TEXTURE if kind=="key" else CANE_TEXTURE
 			var size := texture.get_size()*(56.0/texture.get_width())
-			draw_texture_rect(texture,Rect2((p-size*0.5).round(),size),false)
+			draw_texture_rect(texture,Rect2((p-size*0.5).round(),size),false,keepsake_tint(texture))

@@ -7,8 +7,8 @@ script = ExtResource("1")
 id = "first_push"
 title = "1.1 SHIFT PLACE / FIRST PUSH"
 mechanics = PackedStringArray("push")
-obstacles = Array[Vector2i]([Vector2i(1, 1), Vector2i(4, 1), Vector2i(3, 2), Vector2i(5, 2), Vector2i(2, 3), Vector2i(6, 4), Vector2i(3, 5), Vector2i(4, 5), Vector2i(1, 6)])
-resin_tiles = Array[Vector2i]([Vector2i(4, 3), Vector2i(3, 7)])
+obstacles = Array[Vector2i]([Vector2i(1, 1), Vector2i(4, 1), Vector2i(3, 2), Vector2i(5, 2), Vector2i(2, 3), Vector2i(3, 5), Vector2i(4, 5), Vector2i(1, 6)])
+resin_tiles = Array[Vector2i]([Vector2i(6, 4), Vector2i(3, 7)])
 opening_dung = Vector2i(4, 0)
 initial_state = {
 "ball": Vector2i(3, 6),

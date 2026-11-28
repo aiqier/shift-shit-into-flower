@@ -1,6 +1,7 @@
 extends RefCounted
 
-const GRASS := [preload("res://art/grass_texture_study/grass_light.png"),preload("res://art/grass_texture_study/grass_dark.png")]
+const SUNLIT := [preload("res://art/grass_texture_study/grass_light_sunlit.png"),preload("res://art/grass_texture_study/grass_dark_sunlit.png")]
+const SHADE := preload("res://art/grass_texture_study/grass_dark.png")
 const LEFT := preload("res://art/grass_texture_study/grass_side_left.png")
 const RIGHT := preload("res://art/grass_texture_study/grass_side_right.png")
 
@@ -12,8 +13,9 @@ static func draw(canvas: CanvasItem, origin: Vector2, half_tile: Vector2) -> voi
 			var center := origin+Vector2(x-y,depth)*half_tile
 			draw_tile(canvas,center,half_tile,depth)
 
-static func draw_tile(canvas: CanvasItem, center: Vector2, half_tile: Vector2, depth: int, tint := Color.WHITE) -> void:
-	canvas.draw_texture_rect(GRASS[depth%2],Rect2(center-half_tile,half_tile*2),false,tint)
+static func draw_tile(canvas: CanvasItem, center: Vector2, half_tile: Vector2, depth: int, tint := Color.WHITE, shaded := false) -> void:
+	var texture: Texture2D = SHADE if shaded else SUNLIT[depth%2]
+	canvas.draw_texture_rect(texture,Rect2(center-half_tile,half_tile*2),false,tint)
 
 static func draw_sides(canvas: CanvasItem, origin: Vector2, half_tile: Vector2) -> void:
 	var left := origin+Vector2(-8,7)*half_tile

@@ -19,9 +19,9 @@ func press(keycode: Key) -> void:
 	w._unhandled_input(event)
 
 func solve_basic() -> void:
-	# Roll sideways, change pushing side twice, and clear resin before the flower.
+	# Roll across row G, push through E7, then approach the flower from D5.
 	w._process(w.chapter_time+6.0)
-	for key in "QEEQQQAADDADEEEQQQQEEDEEDDDADAAQAQE":
+	for key in "QEEQQQAADDDADEEEDEQQAQE":
 		var direction: Vector2i=w.DIRECTIONS["QEAD".find(key)]
 		check(w.can_move(direction),"The introductory route stays safe around resin")
 		w.move_actor(direction)
@@ -62,7 +62,7 @@ func check_basic_level() -> void:
 	press(KEY_F)
 	check(w.state.eaten.is_empty() and w.state.moves==0,"Absent creatures cannot act")
 	solve_basic()
-	check(w.state.cleared_resin==[Vector2i(4,3)] and not w.has_resin(Vector2i(4,3)),"Rolling dung clears the resin at the flower entrance")
+	check(w.state.cleared_resin==[Vector2i(6,4)] and not w.has_resin(Vector2i(6,4)),"Rolling dung clears the resin at E7")
 	check(not w.state.goal_reached and w.state.dung_delivery_age==0,"The goal waits for the dung delivery")
 	w._process(w.DUNG_ABSORB_AT)
 	check(w.sniff_sound.playing and w.flower_progress()==0 and not w.clear_music.playing,"Contact plays the sniff while the flower is closed")
@@ -81,11 +81,11 @@ func check_basic_level() -> void:
 	check(not w.clear_music.playing and not w.get_node("LevelMusic").stream_paused,"Undo restores the gameplay audio")
 	check(not w.state.goal_reached and not w.state.fertilized and w.ending_time<0 and not w.level_complete,"Undo exits basic completion and restores unsolved state")
 	check(w.state.ball==Vector2i(4,3) and w.state.beetle==Vector2i(4,4),"Undo restores the final push")
-	for i in range(3): w.undo_move()
-	check(w.has_resin(Vector2i(4,3)) and w.state.ball==Vector2i(5,3),"Undo restores resin removed by the previous push")
-	w.move_actor(Vector2i.LEFT)
+	for i in range(8): w.undo_move()
+	check(w.has_resin(Vector2i(6,4)) and w.state.ball==Vector2i(6,5),"Undo restores E7 resin and the ball at F7")
+	w.move_actor(Vector2i.UP)
 	w.advance_ball_push(w.DUNG_PUSH_SECONDS)
-	check(not w.has_resin(Vector2i(4,3)), "Repeating the side push clears the entrance again")
+	check(not w.has_resin(Vector2i(6,4)), "Repeating the push clears E7 again")
 	w.reset_garden()
 	check(w.level.id==BASIC.id and w.state.capture()==initial,"Restart reloads this level's exact initial state")
 	check(w.history.is_empty() and w.ending_time<0 and not w.level_complete,"Restart clears history and presentation")

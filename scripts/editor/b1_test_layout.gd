@@ -14,12 +14,17 @@ static func build(items: Array) -> Dictionary:
 		if groups.get(entry[0],[]).size()!=1: result.errors.append("请放置且只放置一个"+entry[1])
 	if not result.errors.is_empty(): return result
 	var worm: Vector2i=groups.worm[0].cell
+	var body: Array=[]
+	for offset in groups.worm[0].get("worm_offsets",[]): body.append(worm+offset)
 	var lower := worm
 	var upper := worm
 	for item in items:
 		if item.kind not in MOVABLE and not item.get("in_region",false): continue
 		lower=Vector2i(mini(lower.x,item.cell.x),mini(lower.y,item.cell.y))
 		upper=Vector2i(maxi(upper.x,item.cell.x),maxi(upper.y,item.cell.y))
+	for cell in body:
+		lower=Vector2i(mini(lower.x,cell.x),mini(lower.y,cell.y))
+		upper=Vector2i(maxi(upper.x,cell.x),maxi(upper.y,cell.y))
 	var region := Rect2i(lower,upper-lower+Vector2i.ONE)
 	if region.has_point(groups.water[0].cell) or region.has_point(groups.outlet[0].cell):
 		result.errors.append("水源、植物根需放在蚯蚓和活动块围成的矩形滑动区外侧")
@@ -37,6 +42,10 @@ static func build(items: Array) -> Dictionary:
 	definition.water_source=Vector3i(groups.water[0].cell.x,groups.water[0].cell.y,2)
 	definition.root_outlet=Vector3i(definition.target.x,definition.target.y,2)
 	definition.initial_state={"worm":worm,"worm_layer":2,"seed":definition.target,"root_growth":1.0}
+	if body.size()==2:
+		definition.initial_state.worm_cells=body
+		definition.initial_state.worm_joined=groups.worm[0].get("worm_joined",false)
+		definition.initial_state.worm_rejoined=groups.worm[0].get("worm_rejoined",false)
 	definition.intro="Slide the roots to connect water to the plant outlet. ESC returns to the editor."
 	var occupied := 0
 	for item in items:

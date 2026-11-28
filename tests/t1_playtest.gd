@@ -22,8 +22,9 @@ func _initialize() -> void:
 	w.set_process(false)
 	assert(w.state.layer==0 and w.level.eat_limit==3)
 	assert(w.canopy_losing_support().is_empty())
-	assert(w.canopy_step_allowed(Vector2i(3,2),Vector2i(3,1)))
+	assert(not w.canopy_step_allowed(Vector2i(3,2),Vector2i(3,1)))
 	assert(not w.canopy_step_allowed(Vector2i(3,1),Vector2i(4,1)))
+	assert(not w.canopy_step_allowed(Vector2i(4,2),Vector2i(4,1)))
 	if DisplayServer.get_name()!="headless":
 		w.queue_redraw()
 		await process_frame

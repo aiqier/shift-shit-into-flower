@@ -8,7 +8,7 @@ func members() -> Array[Vector3i]:
 
 func _initialize() -> void:
 	world=load("res://scenes/world.tscn").instantiate()
-	world.level=load("res://levels/shift_hands_fruit.tres")
+	world.level=load("res://tests/fixtures/legacy_large_root.tres")
 	root.add_child(world)
 	await process_frame
 	world.set_process(false)

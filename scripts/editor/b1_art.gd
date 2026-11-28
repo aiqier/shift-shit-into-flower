@@ -88,8 +88,12 @@ func draw_icon(kind: String,p: Vector2,item: Dictionary={}, grouped := false) ->
 		B1.root(self,p,preload("res://scripts/editor/map_table.gd").ports_for({"kind":kind} if item.is_empty() else item),factor*grid_scale())
 		return
 	if kind=="worm":
-		if icon_kind.is_empty(): B1.tile(self,B1.SLOT,p,grid_scale())
-		draw_worm(p)
+		var positions: Array[Vector2]=[]
+		for offset in item.get("worm_offsets",[Vector2i.ZERO]):
+			var at := p+iso(Vector2(offset),2)-iso(Vector2.ZERO,2)
+			positions.append(at)
+			if icon_kind.is_empty(): B1.tile(self,B1.SLOT,at,grid_scale())
+		B1.worm(self,positions,item.get("worm_joined",false),item.get("worm_rejoined",false),visual_clock,grid_scale())
 		return
 	if kind=="dung":
 		draw_dung(p,0.0,0.0)
