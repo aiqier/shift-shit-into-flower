@@ -21,7 +21,7 @@ func draw_hud() -> void:
 	draw_rect(Rect2(0,78,960,36),FOREST_DEEP)
 	canopy_text(Vector2(24,101),"地面测试：按当前摆放运行，水和阳光默认满足。",14,LEAF)
 	draw_rect(Rect2(0,778,960,42),FOREST_DEEP)
-	canopy_text(Vector2(24,807),"点击寻路 / 邻格粪便推动    Q E A D 移动    Z 撤销    R 重试    ESC 返回编辑器",14,BRANCH)
+	canopy_text(Vector2(24,807),"点击寻路 / 邻格粪便推动    WASD 移动    Z 撤销    R 重试    ESC 返回编辑器",14,BRANCH)
 
 func draw_ending_hud() -> void:
 	draw_hud()

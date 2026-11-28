@@ -7,9 +7,12 @@ var editor_items: Array[Dictionary] = []
 var selected_cells: Array[Vector2i] = []
 var preview_texture: Texture2D
 var preview_allowed := true
+var coordinate_font := FontVariation.new()
 var board_origin := Vector2(325,110)
 
 func _ready() -> void:
+	coordinate_font.base_font=font
+	coordinate_font.variation_embolden=0.65
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	level=LevelDefinition.new()
 	level.target=GameState.ABSENT
@@ -35,9 +38,12 @@ func _draw() -> void:
 		draw_icon(icon_kind,icon_origin(icon_kind),icon_facing)
 		return
 	preload("res://scripts/pixel_ground.gd").draw(self,board_origin,TILE*grid_scale())
+	for item in editor_items:
+		if item.kind=="gilded_border": PixelGround.draw_border(self,iso(Vector2(item.cell),1),TILE*grid_scale(),item.cell)
 	var ordered := editor_items.duplicate()
 	ordered.sort_custom(func(a: Dictionary,b: Dictionary):return a.cell.x+a.cell.y<b.cell.x+b.cell.y)
 	for item in ordered:
+		if item.kind=="gilded_border": continue
 		var p := iso(Vector2(item.cell),1)
 		if item.kind in ["key","cane"]:
 			var cells: Array[Vector2i]=[]
@@ -52,7 +58,7 @@ func _draw() -> void:
 	for y in range(8):
 		for x in range(8):
 			var p := iso(Vector2(x,y),1)
-			draw_string(font,p+Vector2(-10,14),String.chr(65+y)+str(x+1),HORIZONTAL_ALIGNMENT_LEFT,-1,10,SOIL_DARK)
+			draw_string(coordinate_font,(p+Vector2(-14,14)).round(),String.chr(65+y)+str(x+1),HORIZONTAL_ALIGNMENT_CENTER,28,14,SUN)
 	for i in range(8):
 		draw_string(font,iso(Vector2(i,0),1)+Vector2(17,-22),str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,15,SUN)
 		draw_string(font,iso(Vector2(0,i),1)+Vector2(-31,-20),String.chr(65+i),HORIZONTAL_ALIGNMENT_LEFT,-1,15,SUN)
@@ -82,6 +88,7 @@ func prop_scale(kind: String) -> float:
 func draw_icon(kind: String,p: Vector2,facing := Vector2i.RIGHT) -> void:
 	var pixel_scale := prop_scale(kind)
 	match kind:
+		"gilded_border": PixelGround.draw_border(self,p,Vector2(28,14),Vector2i.ZERO)
 		"dung": GroundProps.draw(self,GroundProps.HEAP,p,pixel_scale)
 		"rock": GroundProps.draw(self,GroundProps.ROCK,p,pixel_scale)
 		"plant": PlantBloom.draw(self,p,pixel_scale,0.0)
@@ -99,7 +106,7 @@ func draw_icon(kind: String,p: Vector2,facing := Vector2i.RIGHT) -> void:
 		"resin": draw_resin_puddle(p)
 		"mycelium": draw_mycelium(p,Color.WHITE)
 		"mushroom": draw_mushroom(p)
-		"fruit": draw_fruit(p,1.0,true)
+		"fruit": draw_fruit(p,1.0)
 		"seed": draw_bean(p,1.0,false)
 		"key", "cane":
 			var texture := KEY_TEXTURE if kind=="key" else CANE_TEXTURE

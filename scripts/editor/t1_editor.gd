@@ -32,8 +32,8 @@ func _ready() -> void:
 	theme.default_font=preload("res://assets/ui/fonts/reading.tres")
 	theme.default_font_size=16
 	button("返回",Rect2(18,18,72,36),func():home_requested.emit())
-	label("T1 天空摆放",Rect2(110,18,260,38),26).add_theme_font_override("font",preload("res://assets/ui/fonts/heading.tres"))
-	label("8 × 8 · T1 天空",Rect2(18,75,250,30),18)
+	label("T 天空摆放",Rect2(110,18,260,38),26).add_theme_font_override("font",preload("res://assets/ui/fonts/heading.tres"))
+	label("8 × 8 · T 天空",Rect2(18,75,250,30),18)
 	label("点图标再点格子放置，或直接拖入。点地图上的物件可选中。",Rect2(18,112,660,26),16)
 	label("元素",Rect2(704,75,230,30),20)
 	button("取消选择",Rect2(18,705,135,38),select_item.bind(-1))
@@ -233,7 +233,7 @@ func refresh_status() -> void:
 	if selection>=0 and selection<items.size():
 		var item: Dictionary=items[selection]
 		board.art.selected_cells=footprint(item)
-		status.text="T1 · "+KINDS[item.kind]+" · "+String.chr(65+item.cell.y)+str(item.cell.x+1)
+		status.text="T · "+KINDS[item.kind]+" · "+String.chr(65+item.cell.y)+str(item.cell.x+1)
 	else:
 		status.text="当前："+("选择 / 拖动" if brush.is_empty() else KINDS[brush]+"（也可点击格子放置）")
 	board.art.queue_redraw()
@@ -251,5 +251,5 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode==KEY_ESCAPE: select_item(-1)
 
 func copy_table() -> void:
-	DisplayServer.clipboard_set(MAP_TABLE.build("T1",items,KINDS))
-	status.text="已复制 T1 的 8×8 表格，可直接粘贴到聊天"
+	DisplayServer.clipboard_set(MAP_TABLE.build("T",items,KINDS))
+	status.text="已复制 T 的 8×8 表格，可直接粘贴到聊天"

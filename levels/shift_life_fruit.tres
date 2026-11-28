@@ -5,50 +5,72 @@
 [resource]
 script = ExtResource("1")
 id = "shift_life_fruit"
-title = "4.2 SHIFT LIFE / RELEASE THE FRUIT"
+title = "4.2 SHIFT LIFE / UNIVERSAL GRAVITATION"
 active_layers = Array[int]([0, 1])
 start_layer = 1
 mechanics = PackedStringArray("push", "canopy")
-target = Vector2i(3, 1)
-obstacles = Array[Vector2i]([Vector2i(6, 5), Vector2i(7, 5)])
-ant_nest = Vector2i(1, 0)
-ant_cheese = Vector2i(2, 4)
+target = Vector2i(4, 1)
+ant_nest = Vector2i(4, 3)
+ant_cheese = Vector2i(4, 6)
 fruit_pieces = 4
 fruit_in_canopy = true
 water_available = true
-eat_limit = 2
-sunlight_offset = Vector2i(1, 0)
-canopy_mounts = {Vector2i(2, 3): Vector2(-0.75, 3), Vector2i(5, 2): Vector2(5, -0.65)}
-canopy_rocks = Array[Vector2i]([Vector2i(4, 0)])
+eat_limit = 3
+sunlight_offset = Vector2i(0, 0)
+canopy_mounts = {Vector2i(6, 0): Vector2(6, -0.75), Vector2i(0, 0): Vector2(0, -0.75)}
+canopy_rocks = Array[Vector2i]([Vector2i(5, 0)])
 canopy_nodes = {
+Vector2i(1, 4): "leaf",
+Vector2i(1, 3): "leaf",
+Vector2i(1, 2): "leaf",
 Vector2i(2, 2): "leaf",
 Vector2i(3, 2): "leaf",
 Vector2i(4, 2): "leaf",
 Vector2i(5, 2): "leaf",
-Vector2i(2, 3): "leaf",
+Vector2i(6, 2): "leaf",
+Vector2i(6, 1): "leaf",
+Vector2i(6, 0): "leaf",
+Vector2i(0, 2): "leaf",
+Vector2i(0, 1): "leaf",
+Vector2i(0, 0): "leaf",
+Vector2i(6, 3): "leaf",
+Vector2i(6, 4): "leaf",
+Vector2i(2, 4): "leaf",
+Vector2i(3, 4): "leaf",
 Vector2i(3, 3): "leaf",
-Vector2i(4, 3): "leaf",
-Vector2i(2, 1): "leaf",
-Vector2i(3, 1): "branch",
-Vector2i(3, 0): "branch",
-Vector2i(4, 0): "branch"
+Vector2i(4, 1): "leaf",
+Vector2i(3, 1): "leaf",
+Vector2i(5, 1): "branch",
+Vector2i(5, 0): "leaf"
 }
 canopy_edges = [
+[Vector2i(1, 4), Vector2i(2, 4)],
+[Vector2i(1, 3), Vector2i(1, 4)],
+[Vector2i(1, 2), Vector2i(1, 3)],
+[Vector2i(1, 2), Vector2i(2, 2)],
 [Vector2i(2, 2), Vector2i(3, 2)],
 [Vector2i(3, 2), Vector2i(4, 2)],
+[Vector2i(3, 2), Vector2i(3, 3)],
 [Vector2i(4, 2), Vector2i(5, 2)],
-[Vector2i(2, 2), Vector2i(2, 3)],
-[Vector2i(2, 3), Vector2i(3, 3)],
-[Vector2i(3, 3), Vector2i(4, 3)],
-[Vector2i(3, 1), Vector2i(2, 1)],
-[Vector2i(3, 2), Vector2i(3, 1)],
-[Vector2i(3, 1), Vector2i(3, 0)],
-[Vector2i(3, 0), Vector2i(4, 0)]
+[Vector2i(5, 2), Vector2i(6, 2)],
+[Vector2i(6, 2), Vector2i(6, 3)],
+[Vector2i(6, 1), Vector2i(6, 2)],
+[Vector2i(6, 0), Vector2i(6, 1)],
+[Vector2i(0, 2), Vector2i(1, 2)],
+[Vector2i(0, 1), Vector2i(0, 2)],
+[Vector2i(0, 0), Vector2i(0, 1)],
+[Vector2i(6, 3), Vector2i(6, 4)],
+[Vector2i(2, 4), Vector2i(3, 4)],
+[Vector2i(3, 3), Vector2i(3, 4)],
+[Vector2i(4, 1), Vector2i(4, 2)],
+[Vector2i(3, 1), Vector2i(4, 1)],
+[Vector2i(5, 1), Vector2i(5, 2)],
+[Vector2i(5, 0), Vector2i(5, 1)]
 ]
 initial_state = {
-"beetle": Vector2i(0, 3), "ball": Vector2i(1, 3),
-"ant_sections": [Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 2), Vector2i(1, 1)],
-"seed": Vector2i(-9, -9), "caterpillar": Vector2i(2, 3), "facing": Vector2i(0, -1)
+"beetle": Vector2i(7, 5), "beetle_facing": Vector2i(1, 0), "ball": Vector2i(2, 4),
+"ant_sections": [Vector2i(4, 4), Vector2i(4, 5)],
+"seed": Vector2i(-9, -9), "caterpillar": Vector2i(1, 4), "facing": Vector2i(0, -1)
 }
 plant_requirements = PackedStringArray("seed", "light", "dung")
 goal_requirements = PackedStringArray("bloom", "pupa")

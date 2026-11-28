@@ -15,6 +15,13 @@ func _ready() -> void:
 	state.layer=0
 	level.eat_limit=3
 
+func canopy_apple_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i]=[]
+	if not icon_kind.is_empty(): return cells
+	for item in editor_items:
+		if item.kind=="fruit": cells.append(item.cell)
+	return cells
+
 func origin(_n: int) -> Vector2:
 	return board_origin
 
@@ -40,6 +47,9 @@ func _draw() -> void:
 		return a.cell.x+a.cell.y<b.cell.x+b.cell.y)
 	draw_connections(ordered)
 	for item in ordered:
+		if item.kind=="fruit": draw_hanging_apple(iso(Vector2(item.cell),2))
+	for item in ordered:
+		if item.kind=="fruit": continue
 		drawing_facing=item.get("facing",Vector2i.RIGHT)
 		var p := iso(Vector2(item.cell),2)
 		draw_icon(item.kind,p,item)
@@ -112,4 +122,4 @@ func draw_icon(kind: String,p: Vector2,item: Dictionary={}) -> void:
 			var tip := p+Vector2((d.x-d.y)*18,(d.x+d.y)*9)*s
 			draw_branch_segment(p,tip)
 	if kind.begins_with("leaf_"):
-		draw_canopy_leaf(p,s)
+		draw_canopy_leaf(p,s,0.0,canopy_leaf_opacity(item.get("cell",GameState.ABSENT)))

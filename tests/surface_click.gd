@@ -109,7 +109,7 @@ func _initialize() -> void:
 	reset_board()
 	click(Vector2i(5,3))
 	var event := InputEventKey.new()
-	event.keycode=KEY_Q
+	event.keycode=KEY_LEFT
 	event.pressed=true
 	world._unhandled_input(event)
 	check(world.surface_walk.is_empty(),"Keyboard direction cancels the mouse route")

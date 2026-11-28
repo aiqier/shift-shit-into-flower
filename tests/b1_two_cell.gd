@@ -107,7 +107,14 @@ func _initialize() -> void:
 			check(world.state.pipes[destination]==before_last.pipes[Vector3i(transfer.from.x,transfer.from.y,2)],"Root interfaces and metadata are preserved")
 		split_seen=split_seen or (joined and not world.state.worm_joined)
 		merge_seen=merge_seen or (not joined and world.state.worm_joined)
+		if joined and not world.state.worm_joined:
+			world._process(world.WORM_SPLIT_HOLD*0.5)
+			check(world.slide_age==0.0,"The intact worm holds at the break before separating")
+			world._process(world.WORM_SPLIT_HOLD*0.5)
 		world._process(world.SLIDE_SECONDS)
+		if not joined and world.state.worm_joined:
+			check(is_equal_approx(world.slide_age,1.0) and not world.can_move(-direction),"The joined body holds at contact while stitches appear")
+			world._process(world.WORM_STITCH_HOLD)
 		invariant()
 		check(world.state.moves==before_last.moves+1,"A synchronized input is counted once")
 		for cell in fixed: check(world.state.pipes[cell]==fixed[cell],"Fixed endpoints and roots never move")

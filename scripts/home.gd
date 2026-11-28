@@ -1,8 +1,6 @@
 extends Control
 
 const WORLD_SCENE = preload("res://scenes/world.tscn")
-const ART_SCENE = preload("res://scenes/art_study.tscn")
-const ART_LEVEL = preload("res://levels/art_study.tres")
 const WorldView = preload("res://scripts/world.gd")
 
 @onready var menu: Control = $Menu
@@ -10,7 +8,6 @@ const WorldView = preload("res://scripts/world.gd")
 @onready var chapter_buttons: HBoxContainer = $Menu/ChapterButtons
 @onready var chapter_label: Label = $Menu/ChapterLabel
 @onready var demo_button: Button = $Menu/DemoButton
-@onready var art_button: Button = $Menu/ArtButton
 var active_world: Node
 var selected_button: Button
 const MENU_SLIDE_SECONDS := 0.75
@@ -37,11 +34,10 @@ func _ready() -> void:
 		button.pressed.connect(open_level.bind(definition, button))
 		level_buttons.add_child(button)
 	demo_button.pressed.connect(open_level.bind(WorldView.DEMO, demo_button))
-	art_button.pressed.connect(open_level.bind(ART_LEVEL, art_button))
+	$Menu/SkyPreviewButton.pressed.connect(open_level.bind(null, $Menu/SkyPreviewButton, preload("res://scenes/sky_flow_preview.tscn")))
 	$Menu/EditorButton.pressed.connect(open_editor)
 	$Menu/B1EditorButton.pressed.connect(open_b1_editor)
 	$Menu/T1EditorButton.pressed.connect(open_t1_editor)
-	$Menu/PixelArtButton.pressed.connect(open_pixel_art)
 	select_chapter(3)
 	menu.hide()
 	menu.visibility_changed.connect(sync_menu_music)
@@ -103,16 +99,6 @@ func focus_first_level() -> void:
 			entry.grab_focus()
 			break
 
-func open_pixel_art() -> void:
-	if active_world!=null: return
-	finish_opening()
-	var world=load("res://scenes/pixel_art_study.tscn").instantiate()
-	world.home_requested.connect(show_home)
-	active_world=world
-	selected_button=$Menu/PixelArtButton
-	menu.hide()
-	add_child(world)
-
 func select_chapter(chapter: int) -> void:
 	chapter_buttons.get_child(chapter-1).button_pressed=true
 	chapter_label.text=["SHIFT PLACE","SHIFT TRACK","SHIFT HANDS","SHIFT LIFE"][chapter-1]
@@ -122,11 +108,11 @@ func select_chapter(chapter: int) -> void:
 		if button.visible and first==null: first=button
 	if first!=null: first.grab_focus()
 
-func open_level(definition: Resource, button: Button) -> void:
+func open_level(definition: Resource, button: Button, scene: PackedScene = WORLD_SCENE) -> void:
 	if active_world != null: return
 	finish_opening()
-	var world = (ART_SCENE if definition.id==ART_LEVEL.id else WORLD_SCENE).instantiate()
-	world.level = definition
+	var world = scene.instantiate()
+	if definition != null: world.level = definition
 	world.home_requested.connect(show_home)
 	active_world = world
 	selected_button = button

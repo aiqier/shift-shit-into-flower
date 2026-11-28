@@ -1,7 +1,7 @@
 extends RefCounted
 
 const DIRECTIONS := [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,1),Vector2i(1,0)]
-const KEYS := ["Q","E","A","D"]
+const KEYS := ["A","W","S","D"]
 const ROOT_PORTS := {
 	"root_straight":[0,3], "root_corner":[0,1], "root_t":[0,1,3],
 	"root_end":[2], "fixed_root":[0,3], "water":[3], "outlet":[2]
@@ -39,7 +39,7 @@ static func build(layer: String,items: Array,names: Dictionary) -> String:
 			cells[item.cell+item.worm_offsets[1]]="蚯蚓第二节"
 	var lines := PackedStringArray([
 		"图层："+layer+"（8×8）",
-		"方向：Q=左上，E=右上，A=左下，D=右下；"+("叶子 / 树枝括号内为连接方向；同格物件用 + 分隔。" if layer=="T1" else "根系括号内为接口方向。"),
+		"方向：A=左上，W=右上，S=左下，D=右下；"+("叶子 / 树枝括号内为连接方向；同格物件用 + 分隔。" if layer in ["T","T1"] else "根系括号内为接口方向。"),
 		"空=未放置物件。坐标与等轴地图一致，按字母行、数字列查找。",
 		"", "| 行 / 列 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |",
 		"| --- | --- | --- | --- | --- | --- | --- | --- | --- |"

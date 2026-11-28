@@ -11,13 +11,11 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="GoldFrame" type="NinePatchRect" parent="."]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -14.0
-offset_top = -14.0
-offset_right = 14.0
-offset_bottom = 14.0
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -28.0
+offset_top = -28.0
+scale = Vector2(2, 2)
 mouse_filter = 2
 texture = ExtResource("gold")
 draw_center = false

@@ -127,14 +127,6 @@ theme_override_font_sizes/font_size = 74
 text = "shift
 shit"
 
-[node name="PixelArtButton" type="Button" parent="Menu"]
-layout_mode = 0
-offset_left = 50.0
-offset_top = 52.0
-offset_right = 292.0
-offset_bottom = 96.0
-text = "1 / ART STUDY"
-
 [node name="Subtitle" type="Label" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
@@ -175,21 +167,21 @@ offset_right = 354.0
 offset_bottom = 642.0
 theme_override_constants/separation = 10
 
-[node name="ArtButton" type="Button" parent="Menu"]
+[node name="DemoButton" type="Button" parent="Menu"]
 layout_mode = 0
 offset_left = 50.0
 offset_top = 654.0
-offset_right = 198.0
+offset_right = 146.0
 offset_bottom = 698.0
-text = "0 / ART STUDY"
+text = "DEMO"
 
-[node name="DemoButton" type="Button" parent="Menu"]
+[node name="SkyPreviewButton" type="Button" parent="Menu"]
 layout_mode = 0
-offset_left = 208.0
+offset_left = 154.0
 offset_top = 654.0
 offset_right = 354.0
 offset_bottom = 698.0
-text = "DEMO"
+text = "三层试色"
 
 [node name="EditorButton" type="Button" parent="Menu"]
 layout_mode = 0
@@ -213,7 +205,7 @@ offset_left = 258.0
 offset_top = 706.0
 offset_right = 354.0
 offset_bottom = 744.0
-text = "T1 天空"
+text = "T 天空"
 
 [node name="Controls" type="Label" parent="Menu"]
 layout_mode = 0

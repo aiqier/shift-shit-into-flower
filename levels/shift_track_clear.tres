@@ -5,12 +5,12 @@
 [resource]
 script = ExtResource("1")
 id = "shift_track_clear"
-title = "2.2 SHIFT TRACK / HOLD THE LINE"
+title = "2.2 SHIFT TRACK / THE WALL"
 active_layers = Array[int]([1])
 start_layer = 1
 mechanics = PackedStringArray("push")
 target = Vector2i(1, 2)
-obstacles = Array[Vector2i]([Vector2i(0, 2), Vector2i(1, 1), Vector2i(1, 3), Vector2i(2, 1), Vector2i(3, 1)])
+obstacles = Array[Vector2i]([Vector2i(3, 1), Vector2i(1, 3)])
 ant_nest = Vector2i(3, 5)
 ant_cheese = Vector2i(6, 5)
 initial_state = {

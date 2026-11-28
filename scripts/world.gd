@@ -32,6 +32,8 @@ const DEMO = preload("res://levels/demo.tres")
 const HOME_BUTTON := Rect2(718,10,68,27)
 const DEMO_BUTTON := Rect2(794,10,72,27)
 @export var level: LevelDefinition = FIRST_LEVEL
+@export var show_play_hud_bands := true
+@export var fullscreen_view_fade := false
 const GroundProps := preload("res://scripts/ground_props.gd")
 const PixelGround := preload("res://scripts/pixel_ground.gd")
 const Beetles := preload("res://scripts/beetle_animation.gd")
@@ -52,8 +54,8 @@ const PLAY_VIEW_OFFSET := Vector2(480,400)*(1.0-PLAY_VIEW_ZOOM)+Vector2(0,40)+BO
 const LAYER_DEPTHS := [0.0,84.0,116.0,148.0,180.0]
 const SOIL_THICKNESS := 32.0
 const DIRECTIONS := [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,1),Vector2i(1,0)]
-const KEYS := ["Q","E","A","D"]
-const NAMES := ["T1","F","B1","B2","B3"]
+const KEYS := ["A","W","S","D"]
+const NAMES := ["T","F","B1","B2","B3"]
 # Spring Micro-Ecosystem: base colours; light, shadows and transitions may blend them.
 const PixelSunbeam := preload("res://scripts/pixel_sunbeam.gd")
 const SUN := Color("fff7a5")
@@ -134,6 +136,8 @@ var chapter_time := 0.0
 var completion_age := 0.0
 var epilogue_age := 0.0
 var epilogue_texture: Texture2D
+var guide_direction := Vector2i.ZERO
+var guide_flash_at := 0.0
 var visual_clock := 0.0
 const HOVER_ACTIONS := preload("res://assets/ui/hover_actions.png")
 enum HoverAction { WALK, PUSH, BLOCKED }
@@ -145,12 +149,15 @@ var history: Array[Dictionary] = []
 var overview := false
 var slide_cells: Array[Vector3i] = []
 var root_slide_origins: Dictionary = {}
+var worm_seam_at := -1.0
 var worm_slide_from: Array[Vector2i] = []
 var slide_direction := Vector2i.ZERO
 var slide_age := 1.0
 var slide_from := Vector2i.ZERO
 var slide_to := Vector2i.ZERO
 const SLIDE_SECONDS := 0.22
+const WORM_SPLIT_HOLD := 0.24
+const WORM_STITCH_HOLD := 0.48
 const DUNG_SHAPE_SECONDS := 0.22
 const DUNG_PUSH_SECONDS := 0.25
 const ANT_CUT_SECONDS := 0.25
@@ -170,6 +177,10 @@ var defeat_dialog: Control
 var brick_slide_sound: AudioStreamPlayer
 var leaf_chew_sound: AudioStreamPlayer
 var push_sound: AudioStreamPlayer
+const PUPATION_SOUND := preload("res://assets/audio/evolution_chime.wav")
+const EMERGENCE_SOUND := preload("res://assets/audio/thin_shell_break.wav")
+const FLIGHT_SOUND := preload("res://assets/audio/butterfly_first_flaps.wav")
+var butterfly_sound := AudioStreamPlayer.new()
 var sniff_sound: AudioStreamPlayer
 var clear_music: AudioStreamPlayer
 var ant_march_sound: AudioStreamPlayer
@@ -195,11 +206,12 @@ func _ready() -> void:
 	ant_march_sound.stream=preload("res://assets/audio/ant_march.wav")
 	ant_march_sound.volume_db=-7.0
 	add_child(ant_march_sound)
+	add_child(butterfly_sound)
 	sniff_sound=AudioStreamPlayer.new()
 	sniff_sound.stream=preload("res://assets/audio/flower_sniff.wav")
 	add_child(sniff_sound)
 	clear_music=AudioStreamPlayer.new()
-	clear_music.stream=preload("res://assets/audio/level_clear_leading_note.wav")
+	clear_music.stream=preload("res://assets/audio/level_clear_ostinato_D_three_phrases.wav")
 	add_child(clear_music)
 	clear_music.finished.connect(sync_level_music)
 	RenderingServer.set_default_clear_color(FOREST_DEEP)
@@ -219,6 +231,7 @@ func load_level(definition: Resource) -> bool:
 	level=loaded_definition.duplicate(true) as LevelDefinition
 	state=GameState.from_level(level) as GameState
 	if defeat_dialog: defeat_dialog.hide()
+	butterfly_sound.stop()
 	if sniff_sound: sniff_sound.stop()
 	if clear_music: clear_music.stop()
 	if push_sound: push_sound.stop()
@@ -229,6 +242,7 @@ func load_level(definition: Resource) -> bool:
 	history.clear()
 	slide_cells.clear()
 	root_slide_origins.clear()
+	worm_seam_at=-1.0
 	worm_slide_from.clear()
 	cancel_surface_walk()
 	slide_age=1.0
@@ -237,6 +251,7 @@ func load_level(definition: Resource) -> bool:
 	completion_age=0.0
 	epilogue_age=0.0
 	chapter_time=CHAPTER_SECONDS if chapter_title(level)!=previous_chapter and level_index()>=0 else 0.0
+	guide_direction=Vector2i.ZERO
 	visual_clock=0.0
 	last_step_at=-1.0
 	hover=Vector2i(-1,-1)
@@ -302,9 +317,10 @@ func _process(delta: float) -> void:
 		defeat_dialog.show()
 		defeat_dialog.get_node("%Retry").grab_focus()
 		ants_marched_this_frame=false
-	if ants_marched_this_frame and not ant_march_sound.playing:
+	var march_audible := ants_marched_this_frame and state.layer >= 1
+	if march_audible and not ant_march_sound.playing:
 		ant_march_sound.play()
-	elif not ants_marched_this_frame and ant_march_sound.playing:
+	elif not march_audible and ant_march_sound.playing:
 		ant_march_sound.stop()
 
 func advance_world(delta: float) -> void:
@@ -315,16 +331,26 @@ func advance_world(delta: float) -> void:
 	chapter_time=maxf(0.0,chapter_time-delta)
 	if level_complete and level_index()>=0 and level_index()<LEVELS.size()-1:
 		completion_age+=delta
-		var music_tail := clear_music.stream.get_length()-(ending_time-END_BLOOM_DONE)
-		if completion_age>=maxf(NEXT_LEVEL_SECONDS,music_tail):
+		var cue_remaining := clear_music.stream.get_length()-(ending_time-settlement_cue_time())
+		if completion_age>=maxf(NEXT_LEVEL_SECONDS,cue_remaining):
 			next_level()
 			return
 	visual_clock+=delta
+	if level.ant_burrow_retires_after_fruit: state.burrow_walk_time+=delta
 	for rival in state.rivals:
 		rival["age"]=minf(SLIDE_SECONDS,float(rival.get("age",SLIDE_SECONDS))+delta)
 		if rival.has("amber_age"): rival.amber_age=minf(AMBER_SET_SECONDS,rival.amber_age+delta)
 	if state.pupated: state.pupa_age+=delta
-	slide_age=minf(1.0,slide_age+delta/SLIDE_SECONDS)
+	if worm_seam_at>=0.0:
+		var age := visual_clock-worm_seam_at
+		var delay := 0.0 if state.worm_joined else WORM_SPLIT_HOLD
+		slide_age=clampf((age-delay)/SLIDE_SECONDS,0.0,1.0)
+		var hold := WORM_STITCH_HOLD if state.worm_joined else WORM_SPLIT_HOLD
+		if age+0.000001>=SLIDE_SECONDS+hold:
+			worm_seam_at=-1.0
+			slide_age=1.0
+	else:
+		slide_age=minf(1.0,slide_age+delta/SLIDE_SECONDS)
 	advance_view(delta)
 	if actions_locked() or ending_time>=0 or state.layer!=1: cancel_surface_walk()
 	if departure_age >= 0.0:
@@ -390,16 +416,27 @@ func advance_world(delta: float) -> void:
 		change_view(1,false,true,END_FOCUS_SECONDS)
 	queue_redraw()
 
+func play_butterfly_sound(cue: AudioStream) -> void:
+	if state.layer!=0: return
+	butterfly_sound.stream=cue
+	butterfly_sound.play()
+
+func settlement_cue_time() -> float:
+	return END_CUT if level.ending=="butterfly" else END_BLOOM_DONE
+
 func advance_ending(delta: float) -> void:
 	var previous := ending_time
 	var finish := END_FINISH if level.ending=="butterfly" else GROUND_END_FINISH
 	ending_time=minf(ending_time+delta,finish)
-	if previous<END_BLOOM_DONE and ending_time>=END_BLOOM_DONE:
-		clear_music.play()
-		sync_level_music()
 	if level.ending=="butterfly":
 		if previous<END_CANOPY and ending_time>=END_CANOPY: change_view(0,false)
+		if previous<END_EMERGE and ending_time>=END_EMERGE: play_butterfly_sound(EMERGENCE_SOUND)
+		if previous<END_FLIGHT and ending_time>=END_FLIGHT: play_butterfly_sound(FLIGHT_SOUND)
 		if previous<END_CUT and ending_time>=END_CUT: change_view(1,false)
+	var cue_time := settlement_cue_time()
+	if previous<cue_time and ending_time>=cue_time:
+		clear_music.play()
+		sync_level_music()
 	level_complete=ending_time>=finish
 
 func flower_progress() -> float:
@@ -431,7 +468,33 @@ func canopy_present(cell: Vector2i) -> bool:
 	return level.canopy_nodes.has(cell) and cell not in state.eaten and not state.fallen_leaves.has(cell)
 
 func canopy_object_blocks(cell: Vector2i) -> bool:
-	return cell in level.canopy_rocks or (cell==level.target and state.fruit_remaining>0 and state.fruit_fall<0.0)
+	return cell in level.canopy_rocks
+
+# Apples hang below the walking surface; stones sit on top of it.
+func canopy_apple_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i]=[]
+	if state.fruit_remaining>0 and state.fruit_fall<0.0 and canopy_present(level.target): cells.append(level.target)
+	return cells
+
+func canopy_occluder_opacity(bounds: Rect2) -> float:
+	var s := grid_scale()
+	const APPLE := preload("res://art/apple_study/apple.png")
+	for cell in canopy_apple_cells():
+		var anchor := iso(Vector2(cell),0)+Vector2(0,44)*s
+		var apple_bounds := Rect2(anchor-Vector2(20,40)*s,APPLE.get_size()*s)
+		if bounds.abs().intersects(apple_bounds): return 0.38
+	return 1.0
+
+func canopy_leaf_opacity(cell: Vector2i) -> float:
+	if cell in canopy_apple_cells(): return 0.38
+	var size := Vector2(48,24)*grid_scale()
+	return canopy_occluder_opacity(Rect2(iso(Vector2(cell),0)-size*0.5,size))
+
+func draw_hanging_apple(p: Vector2) -> void:
+	var s := grid_scale()
+	var fruit := p+Vector2(0,44)*s
+	draw_line(p,fruit-Vector2(0,34)*s,BRANCH,2*s)
+	draw_fruit(fruit,1.0)
 
 func canopy_step_allowed(from: Vector2i, to: Vector2i) -> bool:
 	if not canopy_present(from) or not canopy_present(to): return false
@@ -529,7 +592,9 @@ func settle_canopy() -> void:
 		state.seed_fall=0.0
 	state.pupated=state.canopy_runs_used>=level.eat_limit and canopy_present(state.caterpillar)
 	state.message="Ate along the branch. %d runs until pupation." % (level.eat_limit-state.canopy_runs_used)
-	if state.pupated: state.message="Full now: the caterpillar becomes a pupa."
+	if state.pupated:
+		play_butterfly_sound(PUPATION_SOUND)
+		state.message="Full now: the caterpillar becomes a pupa."
 	if not canopy_present(state.caterpillar): state.message="The leaf under the caterpillar fell. Press Z to undo."
 	finish_step()
 
@@ -550,6 +615,8 @@ func grid_scale() -> float:
 func change_view(next_layer: int, next_overview: bool, force: bool=false, duration := SHIFT_SECONDS) -> void:
 	if next_layer not in level.active_layers: return
 	if next_layer==state.layer and next_overview==overview and not force: return
+	if next_layer!=0: butterfly_sound.stop()
+	else: ant_march_sound.stop()
 	cancel_surface_walk()
 	var positions: Array[Vector2]=[]
 	for n in range(5): positions.append(origin(n))
@@ -594,6 +661,9 @@ func advance_view(delta: float) -> void:
 func draw_view_transition() -> void:
 	if view_snapshot==null or view_progress>=1: return
 	var t := smoothstep(0.0,1.0,view_progress)
+	if fullscreen_view_fade:
+		draw_texture_rect(view_snapshot,get_viewport_rect(),false,Color(1,1,1,1-t))
+		return
 	var slide := Vector2(0,-view_direction*view_slide_distance*t)
 	var region := Rect2(96,110,864,615)
 	draw_texture_rect_region(view_snapshot,Rect2(region.position+slide,region.size),region,Color(1,1,1,1-t))
@@ -663,10 +733,12 @@ func _draw() -> void:
 	if level.ending=="butterfly": draw_ending_butterfly()
 	else: draw_ground_butterfly()
 	draw_set_transform(Vector2.ZERO)
-	draw_view_transition()
-	draw_layer_shift_effect()
+	if not fullscreen_view_fade:
+		draw_view_transition()
+		draw_layer_shift_effect()
 	if ending_time>=0: draw_ending_hud()
 	else: draw_hud()
+	if fullscreen_view_fade: draw_view_transition()
 	if chapter_time>0: draw_chapter_title()
 	if epilogue_age>0 and epilogue_texture!=null: draw_epilogue()
 
@@ -759,9 +831,12 @@ func draw_board(n: int, active: bool) -> void:
 			if not active: col=col.lerp(SOIL_DARK,0.82)
 			diamond(p,col*light_tint,col.lerp(SOIL_DARK,0.22))
 			if not active: continue
+			if n==1 and level.is_gilded_cell(cell):
+				PixelGround.draw_border(self,p,TILE*grid_scale(),cell,light_tint)
+				continue
 			if n==1:
 				if cell in level.surface_water_tiles: draw_surface_water(p,TILE*grid_scale(),light_tint)
-				elif cell!=level.target: PixelGround.draw_tile(self,p,TILE*grid_scale(),grass_variant,Color.WHITE if sunlit else light_tint,not sunlit)
+				elif cell!=level.target or state.fruit_remaining>0: PixelGround.draw_tile(self,p,TILE*grid_scale(),grass_variant,Color.WHITE if sunlit else light_tint,not sunlit)
 				if cell in level.mycelium_tiles: draw_mycelium(p,light_tint)
 			else: draw_underground(cell,p,n)
 	if n==1 and active:
@@ -771,6 +846,9 @@ func draw_board(n: int, active: bool) -> void:
 		if level.watch_cells.size()==3: draw_pocket_watch()
 		if not overview and ending_time<0 and inside(state.beetle): draw_preview()
 		draw_surface_objects()
+	draw_board_layer_label(right,n,active)
+
+func draw_board_layer_label(right: Vector2, n: int, active: bool) -> void:
 	label_at(right+Vector2(12,5),NAMES[n],12,BRANCH if active else FOREST)
 
 func canopy_step_progress() -> float:
@@ -783,7 +861,7 @@ func draw_canopy_leaf(p: Vector2, scale_factor: float, bite := 0.0, opacity := 1
 	const LEAF_TEXTURE := preload("res://art/sky_components/canopy_leaf_thin_shadow.png")
 	var size := LEAF_TEXTURE.get_size()
 	var dest := Rect2((p-size*scale_factor*0.5).round(),size*scale_factor)
-	var tint := Color(Color.WHITE,opacity)
+	var tint := Color(Color.WHITE,minf(opacity,canopy_occluder_opacity(dest)))
 	if bite <= 0.0:
 		draw_texture_rect(LEAF_TEXTURE,dest,false,tint)
 		return
@@ -812,7 +890,7 @@ func draw_canopy_actor(p: Vector2) -> void:
 	var bite := sin(PI*smoothstep(0.0,0.26,step))+sin(PI*smoothstep(0.26,0.51,step))
 	var travel := iso(Vector2(state.caterpillar+state.facing),0)-iso(Vector2(state.caterpillar),0)
 	var centre := p-Vector2(0,6)*scale_factor
-	var spacing := 6.0*scale_factor
+	var spacing := 8.5*scale_factor
 	var body_start := centre-axis*(level.eat_limit*0.5)*spacing
 	var rest_head := body_start+axis*level.eat_limit*spacing
 	var stride := smoothstep(0.42,0.97,step)
@@ -827,7 +905,7 @@ func draw_canopy_actor(p: Vector2) -> void:
 		segment.y -= 2.0*sin(PI*along)*arch*scale_factor
 		body.append(segment)
 	body.append(head)
-	draw_canopy_parts(body,axis,scale_factor)
+	draw_canopy_parts(body,axis,scale_factor*1.2)
 	for start: float in [0.12,0.37]:
 		var scatter := (step-start)/0.29
 		if scatter<=0.0 or scatter>=1.0: continue
@@ -854,11 +932,15 @@ func draw_canopy_parts(body: PackedVector2Array, axis: Vector2, scale_factor: fl
 		var target := Rect2((body[i]-size*0.5).round(),size)
 		if axis.x < 0:
 			target.size.x = -target.size.x
-		draw_texture_rect_region(sheet,target,Rect2(frame*16,0,16,16))
+		var tint := Color("9fac92") if sheet==DARK_BODY else Color.WHITE
+		draw_texture_rect_region(sheet,target,Rect2(frame*16,0,16,16),tint)
+
+func canopy_grid_color() -> Color:
+	return Color(LEAF,0.24)
 
 func draw_canopy_board() -> void:
 	var scale_factor := grid_scale()
-	var guide_color := Color(LEAF,0.24)
+	var guide_color := canopy_grid_color()
 	var grid_max := SIZE-0.5
 	for i in range(SIZE+1):
 		var line := i-0.5
@@ -883,13 +965,14 @@ func draw_canopy_board() -> void:
 		var middle := first.lerp(last,0.5)
 		if has_a: draw_branch_segment(first,middle)
 		if has_b: draw_branch_segment(last,middle)
+	for cell in canopy_apple_cells(): draw_hanging_apple(iso(Vector2(cell),0))
 	var chew := canopy_step_progress()
 	for cell in level.canopy_nodes:
 		if canopy_present(cell) and level.canopy_nodes[cell]=="leaf":
 			var bite := 0.0
 			if cell==state.caterpillar:
 				bite=0.43*smoothstep(0.11,0.25,chew)+0.57*smoothstep(0.35,0.53,chew)
-			draw_canopy_leaf(iso(Vector2(cell),0),scale_factor,bite)
+			draw_canopy_leaf(iso(Vector2(cell),0),scale_factor,bite,canopy_leaf_opacity(cell))
 	for cell in level.canopy_rocks:
 		if canopy_present(cell): draw_canopy_rock(iso(Vector2(cell),0),scale_factor*0.8)
 	if canopy_present(state.caterpillar):
@@ -906,7 +989,8 @@ func draw_branch_segment(base: Vector2, tip: Vector2, opacity := 1.0) -> void:
 	var direction := int(delta.x>0)+2*int(delta.y>0)
 	var texture: Texture2D = CANOPY_BRANCHES[direction]
 	var size := delta.abs()*4.0
-	draw_texture_rect(texture,Rect2((base-size*0.5).round(),size),false,Color(Color.WHITE,opacity))
+	var rect := Rect2((base-size*0.5).round(),size)
+	draw_texture_rect(texture,rect,false,Color(Color.WHITE,minf(opacity,canopy_occluder_opacity(rect))))
 
 func draw_canopy_fork(fork: Vector2, leaf: Vector2, connected: bool, s: float) -> void:
 	const FORK := preload("res://art/sky_components/canopy_edge_fork.png")
@@ -917,7 +1001,7 @@ func draw_canopy_fork(fork: Vector2, leaf: Vector2, connected: bool, s: float) -
 	var size := FORK.get_size()*s
 	var dest := Rect2((fork-size*0.5).round(),size)
 	if leaf.x<fork.x: dest.size.x=-dest.size.x
-	draw_texture_rect(FORK,dest,false)
+	draw_texture_rect(FORK,dest,false,Color(Color.WHITE,canopy_occluder_opacity(dest)))
 
 func falling_leaf_position(cell: Vector2i, progress: float) -> Vector2:
 	return iso(Vector2(cell),0).lerp(iso(Vector2(cell),1),progress*progress)
@@ -952,13 +1036,14 @@ func draw_falling_rocks() -> void:
 			draw_canopy_rock(falling_leaf_position(cell,progress),grid_scale()*lerpf(0.8,1.0,progress))
 
 func draw_canopy_rock(p: Vector2, s: float) -> void:
-	GroundProps.draw(self,GroundProps.ROCK,p,s*TILE.x/28.0)
+	var pixel := s*TILE.x/28.0
+	var rect := Rect2(p-GroundProps.ANCHOR*pixel,GroundProps.ROCK.get_size()*pixel)
+	GroundProps.draw(self,GroundProps.ROCK,p,pixel,canopy_occluder_opacity(rect))
 
 func canopy_text(p: Vector2, value: String, size: int=15, color: Color=CREAM) -> void:
 	draw_string(font,p,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func draw_canopy_preview() -> void:
-	canopy_text(Vector2(25,140),"选一个方向，毛毛虫沿直线吃到头，每趟消耗一节。",14,LEAF)
 	if inside(hover) and 1 in level.active_layers:
 		var guide := Color(SUN if click_cell_available(hover) else SALMON,0.65)
 		diamond(iso(Vector2(hover),0),Color(SUN,0.0),guide)
@@ -995,7 +1080,6 @@ func draw_pupa(p: Vector2) -> void:
 	var centre := p+Vector2(shake,-10)*grid_scale()
 	var frame := int(not waking and fposmod(state.pupa_age,1.03)>=0.79)
 	var opening := smoothstep(END_EMERGE,END_EMERGE+0.65,ending_time)*7.0
-	draw_line(p-Vector2(0,34)*grid_scale(),centre-Vector2(0,15)*scale_factor,BRANCH,grid_scale())
 	for half in range(2):
 		var shift := Vector2(half*24-24+(2*half-1)*opening,-24)*scale_factor
 		draw_texture_rect_region(SHEET,Rect2((centre+shift).round(),Vector2(24,48)*scale_factor),Rect2(frame*48+half*24,0,24,48))
@@ -1007,37 +1091,44 @@ func draw_butterfly(p: Vector2, growth: float=1.0) -> void:
 	var size := Vector2(48,32)*growth
 	draw_texture_rect_region(SHEET,Rect2((p-size*0.5).round(),size),Rect2(frame*48,0,48,32))
 
+func flower_approach_side() -> float:
+	return -1.0 if level.target.x<level.target.y else 1.0
+
+func butterfly_edge(side: float, screen_y: float) -> Vector2:
+	var screen_x := get_viewport_rect().end.x if side>0 else 0.0
+	return board_transform().affine_inverse()*Vector2(screen_x+side*36.0*view_zoom,screen_y)
+
+func draw_butterfly_approach(flower: Vector2, side: float, t: float) -> void:
+	var start := butterfly_edge(side,280.0)
+	var span := absf(start.x-flower.x)
+	var path := start.bezier_interpolate(start+Vector2(-side*span*0.35,48),
+		flower+Vector2(side*span*0.22,-62),flower,1.0-pow(1.0-t,1.5))
+	draw_butterfly(path,grid_scale())
+
 func draw_ground_butterfly() -> void:
 	if ending_time < END_BLOOM_DONE: return
-	var scale_factor := grid_scale()
-	var flower := iso(Vector2(level.target),1) + Vector2(8,-48)*scale_factor
-	var side := 1.0 if flower.x < 480.0 else -1.0
-	var t := smoothstep(0.0, GROUND_FLIGHT_SECONDS, ending_time-END_BLOOM_DONE)
-	var start := flower + Vector2(172*side,-45)
-	var position_on_path := start.bezier_interpolate(
-		flower + Vector2(130*side,-100), flower + Vector2(42*side,20), flower,t)
-	draw_butterfly(position_on_path,scale_factor*smoothstep(0.0,0.18,ending_time-END_BLOOM_DONE))
+	var flower := iso(Vector2(level.target),1)+Vector2(8,-48)*grid_scale()
+	var t := clampf((ending_time-END_BLOOM_DONE)/GROUND_FLIGHT_SECONDS,0,1)
+	draw_butterfly_approach(flower,flower_approach_side(),t)
 
 func draw_ending_butterfly() -> void:
 	if ending_time<END_EMERGE: return
 	var pupa := iso(Vector2(state.caterpillar),0)-Vector2(0,10)
 	var lift := pupa-Vector2(0,37)
 	var flower := iso(Vector2(level.target),1)-Vector2(0,BUD_HEIGHT if staged_plant() else 39)*grid_scale()
-	var departure := iso(Vector2(level.target),0)+Vector2(142,-45)
-	var approach := flower+Vector2(142,-56)
+	var side := flower_approach_side()
 	if ending_time<END_FLIGHT:
 		var t := (ending_time-END_EMERGE)/(END_FLIGHT-END_EMERGE)
 		draw_butterfly(pupa.lerp(lift,smoothstep(0.0,1.0,t)),0.3+0.7*t)
 	elif ending_time<END_CUT:
 		var t := (ending_time-END_FLIGHT)/(END_CUT-END_FLIGHT)
-		draw_butterfly(lift.bezier_interpolate(lift+Vector2(25,-44),departure+Vector2(-42,-24),departure,t))
-	elif ending_time<END_APPROACH:
-		var t := (ending_time-END_CUT)/(END_APPROACH-END_CUT)
-		draw_butterfly(departure.lerp(approach,smoothstep(0.0,1.0,t)))
-	else:
+		var departure := butterfly_edge(side,210.0)
+		var path := lift.bezier_interpolate(lift+Vector2(32*side,-58),
+			departure+Vector2(-72*side,-30),departure,t)
+		draw_butterfly(path)
+	elif ending_time>=END_APPROACH:
 		var t := clampf((ending_time-END_APPROACH)/(END_ARRIVE-END_APPROACH),0,1)
-		var p := approach.bezier_interpolate(flower+Vector2(130,12),flower+Vector2(45,18),flower,smoothstep(0.0,1.0,t))
-		draw_butterfly(p)
+		draw_butterfly_approach(flower,side,t)
 
 func draw_ending_hud() -> void:
 	draw_rect(Rect2(0,0,960,110),FOREST_DEEP)
@@ -1062,14 +1153,9 @@ func draw_ending_hud() -> void:
 	label_at(Vector2(32,790),controls,12,MUTED)
 
 func draw_sunbeams() -> void:
-	for cell in level.canopy_nodes:
-		var opened := canopy_open(cell)
-		if not opened and level.canopy_nodes[cell]!="branch": continue
-		var landing_cell: Vector2i=cell+level.sunlight_offset
-		if not inside(landing_cell): continue
-		var landing := iso(Vector2(landing_cell),1)
-		var source := iso(Vector2(cell),0)
-		PixelSunbeam.draw(self,source,landing,grid_scale(),1.0 if opened else 0.30)
+	if not level.has_mechanic("canopy") or not ground_receives_light(level.target): return
+	var source_cell := level.target-level.sunlight_offset
+	PixelSunbeam.draw(self,iso(Vector2(source_cell),0),iso(Vector2(level.target),1),grid_scale())
 
 func draw_surface(cell: Vector2i,p: Vector2) -> void:
 	if has_resin(cell): draw_resin_puddle(p)
@@ -1077,16 +1163,17 @@ func draw_surface(cell: Vector2i,p: Vector2) -> void:
 	elif cell==level.ant_cheese: draw_ant_cheese(p)
 	elif cell in state.mushrooms: draw_mushroom(p)
 	elif float(state.fallen_rocks.get(cell,-1.0))>=1.0: draw_canopy_rock(p,grid_scale())
-	elif cell in level.obstacles and cell not in level.cane_cells and cell not in level.key_cells and cell not in level.watch_cells: rock(p,grid_scale())
-	if cell==level.target:
+	elif cell in level.obstacles and not level.is_gilded_cell(cell) and cell not in level.cane_cells and cell not in level.key_cells and cell not in level.watch_cells: rock(p,grid_scale())
+	if cell==level.target and state.fruit_remaining==0:
 		const PLANTING_SOIL := preload("res://art/grass_texture_study/planting_soil.png")
 		const FERTILIZED_SOIL := preload("res://art/grass_texture_study/fertilized_soil.png")
 		var soil := FERTILIZED_SOIL if state.fertilized else PLANTING_SOIL
 		var tint := surface_light_tint(cell)
-		if not state.fertilized and state.seed!=level.target: tint=tint.darkened(0.17)
+		if not state.fertilized and state.seed!=level.target and state.seed_reveal_age<0.0: tint=tint.darkened(0.17)
 		var half_tile := TILE*grid_scale()
 		draw_texture_rect(soil,Rect2(p-half_tile,half_tile*2),false,tint)
-		if state.fruit_remaining>0 and state.fruit_fall>=1.0: draw_fruit(p,float(state.fruit_remaining)/level.fruit_pieces,true)
+	if cell==level.target:
+		if state.fruit_remaining>0 and state.fruit_fall>=1.0: draw_fruit(p,float(state.fruit_remaining)/level.fruit_pieces)
 		if state.seed_reveal_age>=0.0: draw_seed_reveal(p)
 	if cell==state.seed:
 		if cell==level.target and staged_plant(): draw_plant(p)
@@ -1381,7 +1468,7 @@ func draw_small_ant(centre: Vector2, heading: Vector2, s: float, gait: float, ca
 		draw_rect(Rect2(piece,Vector2(3,3)*s),Color(cargo,opacity))
 		draw_rect(Rect2(piece,Vector2(1,1)*s),Color(SUN,opacity))
 
-func draw_fruit(p: Vector2, fullness: float, planted := false) -> void:
+func draw_fruit(p: Vector2, fullness: float) -> void:
 	var s := grid_scale()
 	var width := lerpf(0.63,1.0,fullness)*s
 	var height := lerpf(0.55,1.0,fullness)*s
@@ -1389,9 +1476,6 @@ func draw_fruit(p: Vector2, fullness: float, planted := false) -> void:
 	var scale_xy := Vector2(width,height)
 	var top_left := (p-Vector2(20,40)*scale_xy).round()
 	draw_texture_rect(APPLE,Rect2(top_left,APPLE.get_size()*scale_xy),false)
-	if planted:
-		var soil_rim := PackedVector2Array([Vector2(-12,1),Vector2(-7,-1),Vector2(-2,1),Vector2(2,0),Vector2(8,-1),Vector2(12,1),Vector2(5,4),Vector2(-6,4)])
-		draw_colored_polygon(Transform2D(Vector2(width,0),Vector2(0,s),p.round())*soil_rim,SOIL)
 
 func draw_canopy_fruit() -> void:
 	if state.fruit_remaining<=0 or state.fruit_fall>=1.0: return
@@ -1399,17 +1483,14 @@ func draw_canopy_fruit() -> void:
 	var cell := Vector2(level.target)
 	var support := iso(cell,0)
 	var start := support+Vector2(0,44)*s
-	if state.fruit_fall<0.0:
-		if state.layer==0:
-			draw_line(support,start-Vector2(0,34)*s,BRANCH,2*s)
-			draw_fruit(start,1.0)
-		return
+	# Stationary apples are drawn below the translucent leaves by draw_canopy_board.
+	if state.fruit_fall<0.0: return
 	var landing := iso(cell,1)
 	var fall := minf(state.fruit_fall/0.78,1.0)
 	var impact := clampf((state.fruit_fall-0.78)/0.22,0.0,1.0)
 	var above_soil := Vector2(0,4)*s
 	var at := start.lerp(landing-above_soil,fall*fall)+above_soil*smoothstep(0.0,1.0,impact)
-	draw_fruit(at,1.0,impact>0.5)
+	draw_fruit(at,1.0)
 	if impact>0.0:
 		for i in range(6):
 			var offset := Vector2.from_angle(i*TAU/6.0)*Vector2(23,9)*impact*s
@@ -1569,17 +1650,6 @@ func draw_ant_burrow() -> void:
 	var sink := iso(Vector2(level.ant_burrow[-1]),2)
 	var points: Array[Vector2]=[entrance-Vector2(0,22)*s]
 	for cell in level.ant_burrow: points.append(iso(Vector2(cell),2))
-	var curve := Curve2D.new()
-	curve.bake_interval=2.0*s
-	for i in range(points.size()):
-		var previous := points[maxi(0,i-1)]
-		var next := points[mini(points.size()-1,i+1)]
-		var tangent := (next-previous).normalized()
-		var handle := minf(points[i].distance_to(previous),points[i].distance_to(next))*0.3
-		var incoming := -tangent*handle
-		if i==points.size()-1: incoming=Vector2(0,-17)*s
-		curve.add_point(points[i],incoming,tangent*handle)
-	B1.tile(self,B1.HOLE_BACK,sink,s)
 	for i in level.ant_burrow.size():
 		var cell: Vector2i=level.ant_burrow[i]
 		var p := iso(Vector2(cell),2)
@@ -1595,13 +1665,33 @@ func draw_ant_burrow() -> void:
 			var previous_port := DIRECTIONS.find(level.ant_burrow[i-1]-cell)
 			var texture: Texture2D=B1.TUNNELS.get((1<<port)|(1<<previous_port))
 			if texture: B1.tile(self,texture,p,s)
-	draw_line(points[0],entrance,Color(CLAY,0.65),12*s)
+	B1.tile(self,B1.HOLE_BACK,sink,s)
+	B1.tile(self,B1.ASCENT_SHAFT,entrance-Vector2(0,11)*s,s)
 	B1.tile(self,B1.HOLE_BACK,points[0],s)
+	if level.ant_burrow_occupied: draw_burrow_ants(points,s)
+	B1.tile(self,B1.HOLE_FRONT,points[0],s)
+	B1.tile(self,B1.HOLE_FRONT,sink,s)
+
+func draw_burrow_ants(points: Array[Vector2],s: float) -> void:
+	var curve := Curve2D.new()
+	curve.bake_interval=2.0*s
+	for i in range(points.size()):
+		var previous := points[maxi(0,i-1)]
+		var next := points[mini(points.size()-1,i+1)]
+		var tangent := (next-previous).normalized()
+		var handle := minf(points[i].distance_to(previous),points[i].distance_to(next))*0.3
+		var incoming := -tangent*handle
+		if i==points.size()-1: incoming=Vector2(0,-17)*s
+		curve.add_point(points[i],incoming,tangent*handle)
 	var length := curve.get_baked_length()
 	var count := maxi(1,floori(length/(30*s)))
+	var clock := state.burrow_walk_time if level.ant_burrow_retires_after_fruit else visual_clock
+	var departure_time := clock if state.burrow_last_departure<0 else state.burrow_last_departure
+	var hauling := level.ant_burrow_retires_after_fruit and (state.fruit_remaining==0 or not fruit_ant_path().is_empty())
 	for lane in [-1,1]:
 		for i in range(count):
-			var travel := fposmod(visual_clock*12*s+i*length/count,length)
+			var travel := fposmod(departure_time*12*s+i*length/count,length)+(clock-departure_time)*12*s
+			if travel>=length: continue
 			var at := travel if lane<0 else length-travel
 			var centre := curve.sample_baked(at)
 			var heading := (curve.sample_baked(minf(length,at+2*s))-curve.sample_baked(maxf(0,at-2*s))).normalized()
@@ -1609,9 +1699,8 @@ func draw_ant_burrow() -> void:
 			var opacity := smoothstep(0,10*s,at)*(1.0-smoothstep(length-14*s,length,at))
 			var facing := heading if lane<0 else -heading
 			var gait := 1.0 if int(visual_clock/0.17+i)%2==0 else -1.0
-			draw_small_ant(centre,facing,s,gait,Color.TRANSPARENT,opacity)
-	B1.tile(self,B1.HOLE_FRONT,points[0],s)
-	B1.tile(self,B1.HOLE_FRONT,sink,s)
+			var cargo := SALMON if hauling and lane<0 else Color.TRANSPARENT
+			draw_small_ant(centre,facing,s,gait,cargo,opacity)
 
 func draw_lift_hole(p: Vector2) -> void:
 	var scale_factor := grid_scale()
@@ -1633,17 +1722,27 @@ func draw_linked_root_block(group: String) -> void:
 		high=Vector2i(maxi(high.x,key.x),maxi(high.y,key.y))
 	var offset := sliding_cell_position(low,state.layer)-Vector2(low)
 	var centre := iso((Vector2(low)+Vector2(high))*0.5+offset,state.layer)
-	B1.tile(self,B1.QUAD,centre,grid_scale())
+	if high-low in [Vector2i(0,1),Vector2i(1,0)]:
+		var points := PackedVector2Array()
+		for corner in [Vector2(low)-Vector2(0.5,0.5),Vector2(high.x+0.5,low.y-0.5),Vector2(high)+Vector2(0.5,0.5),Vector2(low.x-0.5,high.y+0.5)]:
+			points.append(iso(corner+offset,state.layer))
+		draw_colored_polygon(points,SOIL_DARK)
+		points.append(points[0])
+		draw_polyline(points,BRANCH,2*grid_scale())
+	else:
+		B1.tile(self,B1.QUAD,centre,grid_scale())
 
 func draw_active_roots() -> void:
 	if state.layer<2: return
 	var scale_factor := grid_scale()
+	var has_seed := state.seed==level.target and state.fruit_remaining==0
+	var outlet_joined := has_seed and state.root_growth>=1.0
 	# Draw all sliding blocks after the board, so later base cells cannot paint over a moving block.
 	if level.sliding_roots:
 		var drawn_groups: Dictionary={}
 		for key in state.pipes:
 			if key.z!=state.layer or not level.root_region.has_point(Vector2i(key.x,key.y)): continue
-			if key==level.water_source: continue
+			if key==level.water_source or (key==level.root_outlet and not outlet_joined): continue
 			var group: String=state.pipes[key].get("group","")
 			if not group.is_empty():
 				if not drawn_groups.has(group):
@@ -1654,7 +1753,7 @@ func draw_active_roots() -> void:
 			B1.tile(self,B1.FIXED if state.pipes[key].get("fixed",false) else B1.MOVABLE,centre,scale_factor)
 	for key in state.pipes:
 		if key.z!=state.layer: continue
-		if key==level.water_source: continue
+		if key==level.water_source or (key==level.root_outlet and not outlet_joined): continue
 		var p := iso(sliding_cell_position(Vector2i(key.x,key.y),state.layer),state.layer)
 		var wet := state.wet.has(key)
 		var color := BRANCH.lerp(CLAY,0.35) if wet else BRANCH
@@ -1665,17 +1764,17 @@ func draw_active_roots() -> void:
 		B1.root(self,p,state.pipes[key].ports,scale_factor*(1.0 if level.sliding_roots else 1.9),pulse)
 	# The narrow streams sit above the bark and below raised sockets and labels.
 	for key in state.pipes:
-		if key.z!=state.layer: continue
+		if key.z!=state.layer or (key==level.root_outlet and not has_seed): continue
 		var p := iso(sliding_cell_position(Vector2i(key.x,key.y),state.layer),state.layer)
 		var wet := state.wet.has(key)
 		var color := BRANCH.lerp(CLAY,0.35) if wet else BRANCH
 		var pulse := seed_root_pulse(key)
 		var flow_offset := 2.0*int(state.wet.get(key,0))
-		if wet:
+		if wet and (key!=level.root_outlet or outlet_joined):
 			for port: int in state.pipes[key].ports:
 				var d: Vector2i=DIRECTIONS[port]
 				var next: Vector3i=key+Vector3i(d.x,d.y,0)
-				var joined: bool=3-port in state.pipes.get(next,{}).get("ports",[])
+				var joined: bool=(next!=level.root_outlet or outlet_joined) and 3-port in state.pipes.get(next,{}).get("ports",[])
 				var end := p+root_port_vector(port)*(1.0 if joined else 0.84)
 				if joined and int(state.wet.get(next,state.wet[key]+1))<state.wet[key]:
 					draw_root_water(end,p,flow_offset-1.0,pulse)
@@ -1683,15 +1782,12 @@ func draw_active_roots() -> void:
 					draw_root_water(p,end,flow_offset,pulse)
 		if state.pipes[key].get("surface_rock",false):
 			draw_linked_rock(p+Vector2(0,-7)*scale_factor,0.65*scale_factor)
-		if key==level.water_source:
-			label_at(p+Vector2(14,-7)*scale_factor,"SOURCE",10,WATER)
-		if key==level.root_outlet and state.root_growth>0:
+		if key==level.root_outlet:
 			var start := p-Vector2(0,24)*scale_factor
 			var tip := p-Vector2(0,24*(1-state.root_growth))*scale_factor
 			B1.outlet(self,p,scale_factor,state.root_growth,pulse)
 			if wet and state.root_growth>=1.0:
 				draw_root_water(tip,start,flow_offset,pulse)
-			label_at(p+Vector2(12,-20)*scale_factor,"TO SEED",10,color)
 		var peer := vertical_peer(key)
 		if state.pipes.has(peer): draw_root_port(p,peer,color,scale_factor)
 	if state.worm_layer==state.layer:
@@ -1701,7 +1797,19 @@ func draw_active_roots() -> void:
 				var at := Vector2(state.worm_cells[i])
 				if slide_age<1.0 and worm_slide_from.size()==2: at=Vector2(worm_slide_from[i]).lerp(at,smoothstep(0.0,1.0,slide_age))
 				positions.append(iso(at,state.layer))
-			B1.worm(self,positions,state.worm_joined,state.worm_rejoined,visual_clock,grid_scale())
+			var joining := worm_seam_at>=0.0 and state.worm_joined
+			var still_whole := worm_seam_at>=0.0 and not state.worm_joined and slide_age==0.0
+			var show_joined := (state.worm_joined and (not joining or slide_age>=1.0)) or still_whole
+			var body_clock := visual_clock
+			if still_whole: body_clock=worm_seam_at
+			elif joining and slide_age>=1.0: body_clock=worm_seam_at+SLIDE_SECONDS
+			var age := visual_clock-worm_seam_at
+			var wrap_progress := clampf((age-SLIDE_SECONDS)/WORM_STITCH_HOLD,0,1) if joining and show_joined else -1.0
+			B1.worm(self,positions,show_joined,state.worm_rejoined,body_clock,grid_scale(),wrap_progress)
+			if worm_seam_at>=0.0 and not joining:
+				var first := iso(Vector2(worm_slide_from[0]),state.layer)
+				var second := iso(Vector2(worm_slide_from[1]),state.layer)
+				B1.cut_effect(self,first,second,scale_factor,age/(WORM_SPLIT_HOLD+0.12))
 		else:
 			var at := Vector2(state.worm)
 			if level.sliding_roots and slide_age<1.0: at=Vector2(slide_to).lerp(Vector2(slide_from),smoothstep(0.0,1.0,slide_age))
@@ -1765,80 +1873,72 @@ func draw_direction_guides(tint: Color) -> void:
 		var direction: Vector2i=DIRECTIONS[i]
 		var rect := direction_button_rect(direction)
 		var hot := rect.has_point(mouse)
-		draw_rect(rect,Color(tint,0.25 if hot else 0.08))
-		draw_rect(rect,Color(tint,1.0 if hot else 0.55),false,3 if hot else 1)
-		draw_string(font,rect.position+Vector2(0,23),KEYS[i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,21,tint)
-		var at := rect.get_center()+Vector2(0,12)
+		var zoom := 1.16 if hot else 1.0
+		var color := tint
+		var age := visual_clock-guide_flash_at
+		if direction==guide_direction and age<0.24:
+			if age<0.08:
+				color=Color.WHITE
+			else:
+				color.a=lerpf(0.35,1.0,(age-0.08)/0.16)
+		var center := rect.get_center()
+		draw_string(font,Vector2(rect.position.x,center.y-5*zoom).round(),KEYS[i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,roundi(25*zoom),color)
+		var at := center+Vector2(0,13)*zoom
 		var forward := (iso(Vector2(direction),state.layer)-iso(Vector2.ZERO,state.layer)).normalized()
 		var side := forward.orthogonal()
-		var tip := at+forward*21
-		var neck := tip-forward*13
-		draw_line(at-forward*21,neck+forward*2,tint,4)
-		draw_colored_polygon(PackedVector2Array([tip,neck+side*8,neck-side*8]),tint)
+		var tip := at+forward*25*zoom
+		var neck := tip-forward*15*zoom
+		draw_line(at-forward*25*zoom,neck+forward*2*zoom,color,5*zoom)
+		draw_colored_polygon(PackedVector2Array([tip,neck+side*9*zoom,neck-side*9*zoom]),color)
 
 func draw_hud() -> void:
 	draw_direction_guides(SUN)
-	draw_rect(Rect2(0,0,960,115),FOREST_DEEP)
-	label_at(Vector2(24,30),"SHIFT SHIT",21,CREAM,HEADING_FONT)
+	if show_play_hud_bands:
+		draw_rect(Rect2(0,0,960,115),FOREST_DEEP)
+		draw_rect(Rect2(0,725,960,95),FOREST_DEEP)
 	draw_level_selector()
 	for i in range(level.active_layers.size()):
 		var n: int=level.active_layers[i]
 		var rect := layer_button_rect(i)
 		var active := n==state.layer
-		draw_rect(rect,FOREST if active else SOIL_DARK)
+		var layer_color := Color("24658b") if n==0 else FOREST if n==1 else Color("19191b")
+		draw_rect(rect,layer_color if active else layer_color.darkened(0.24))
 		if active: draw_rect(Rect2(rect.position,Vector2(3,rect.size.y)),SUN)
 		draw_string(font,rect.position+Vector2(0,rect.size.y*0.5+5),NAMES[n],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,16,SUN if active else CREAM)
-	var facts: Dictionary=LevelGoals.facts(level,state,ground_receives_light(level.target))
-	for i in range(level.plant_requirements.size()):
-		var requirement: String=level.plant_requirements[i]
-		var satisfied: bool=facts.get(requirement,false)
-		var caption := requirement.to_upper()
-		if requirement=="light": caption="DIRECT LIGHT" if level.sunlight_offset==Vector2i.ZERO else "SLANT LIGHT"
-		label_at(Vector2(25+i*100,104),("[+] " if satisfied else "[ ] ")+caption,12,LEAF if satisfied else MUTED)
-	label_at(Vector2(570,104),"BLOOM!" if state.bloomed else "Help the little plant bloom",13,BRANCH)
-	draw_rect(Rect2(0,725,960,95),FOREST_DEEP)
-	draw_line(Vector2(24,725),Vector2(936,725),FOREST)
-	label_at(Vector2(24,746),state.message,13,CREAM)
-	var context := "Q E A D: follow a branch in one direction  |  %d runs until pupation" % [level.eat_limit-state.canopy_runs_used]
-	if state.layer==0 and state.pupated: context="PUPA: Shift to help the seed below, or Z to undo."
-	if state.layer==0 and state.fallen_leaves.has(state.caterpillar): context="Your leaf fell. Press Z to undo."
-	if state.layer==1:
-		context="Leaves are ready. Push dung onto the plant to make it flower."
-		if state.seed==level.target and not plant_ready_for_fertilizer():
-			if not state.watered: context="Connect water to the red seed before using fertilizer."
-			elif not ground_receives_light(level.target): context="The seed has water. Open a path for sunlight before using fertilizer."
-			else: context="The seed is growing. Wait for the leaves before using fertilizer."
-		if state.fruit_remaining>0:
-			var route := fruit_ant_path()
-			var ant_hint := "Connect an ant trail from nest to fruit."
-			if state.fruit_fall<1.0: ant_hint="Release the fruit from the canopy."
-			elif not route.is_empty(): ant_hint="The ants are carrying fruit."
-			context="%s Fruit pieces left: %d." % [ant_hint,state.fruit_remaining]
-		elif state.seed_reveal_age>=0.0:
-			context="The seed is being exposed."
-	elif state.layer>=2:
-		context="Slide unpinned soil blocks to join the roots." if level.sliding_roots else "Follow the roots to the water source."
-		if level.shaft!=GameState.ABSENT: context+="  |  On LIFT, select a layer"
-		elif level.sliding_roots and level.id==DEMO.id: context+="  |  Move the marked block to shift the rock above."
-	if state.water_fall_cell!=GameState.ABSENT or state.resin_trap_age>=0.0 or state.rival_failed:
-		context="Z: undo the last move  |  R: restart"
-	if state.fertilizer_burned:
-		context="Fertilizer came too early. The plant died. Z: undo  |  R: restart"
-	label_at(Vector2(24,768),context,12,BRANCH)
-	var layer_keys := PackedStringArray()
-	for n in level.active_layers: layer_keys.append(str(n+1))
-	var click_hint := "CLICK: walk / adjacent dung: push   Q E A D: step" if state.layer==1 else "CLICK / Q E A D: step"
-	label_at(Vector2(24,791),"SHIFT: layer   %s: select   %s   Z: undo   R: reset   V: overview" % ["/".join(layer_keys),click_hint],12,MUTED)
-	label_at(Vector2(24,810),"Moves: %d   |   PAGE UP / DOWN: levels   |   R restarts the current level" % state.moves,11,MUTED)
+	if level.active_layers.size()>1: draw_layer_shortcut()
 
 func layer_button_rect(index: int) -> Rect2:
 	const BUTTON_SIZE := Vector2(60,52)
-	var center_y := 420.0+(index-(level.active_layers.size()-1)*0.5)*(BUTTON_SIZE.y+8.0)
+	var center_y := 420.0+(index-(level.active_layers.size()-1)*0.5)*(BUTTON_SIZE.y+36.0)
 	return Rect2(Vector2(18,center_y-BUTTON_SIZE.y*0.5),BUTTON_SIZE)
+
+func draw_layer_shortcut() -> void:
+	var current := layer_button_rect(level.active_layers.find(state.layer))
+	var target := layer_button_rect(level.active_layers.find(next_layer()))
+	var cap := Rect2(Vector2.ZERO,Vector2(42,21))
+	var tip: Vector2
+	var forward: Vector2
+	if target.position.y>current.position.y or level.active_layers.size()==2:
+		forward=Vector2.DOWN if target.position.y>current.position.y else Vector2.UP
+		var start := current.get_center()+Vector2(-15,0)+forward*(current.size.y*0.5+2)
+		tip=target.get_center()+Vector2(-15,0)-forward*(target.size.y*0.5+2)
+		draw_line(start,tip-forward*4,SUN,2)
+		cap.position=((start+tip)*0.5+Vector2(9,-10)).round()
+	else:
+		# Return around the stack so the arrow bypasses intermediate layers.
+		var start := Vector2(current.end.x+2,current.get_center().y)
+		tip=Vector2(target.end.x+2,target.get_center().y)
+		var rail := start.x+18
+		draw_polyline(PackedVector2Array([start,Vector2(rail,start.y),Vector2(rail,tip.y),tip+Vector2(4,0)]),SUN,2)
+		forward=Vector2.LEFT
+		cap.position=Vector2(rail-cap.size.x*0.5,(start.y+tip.y-cap.size.y)*0.5).round()
+	draw_colored_polygon(PackedVector2Array([tip,tip-forward*7+forward.orthogonal()*4,tip-forward*7-forward.orthogonal()*4]),SUN)
+	draw_rect(cap,FOREST_DEEP)
+	draw_rect(cap,SUN,false,1)
+	draw_string(font,cap.position+Vector2(0,15),"Shift",HORIZONTAL_ALIGNMENT_CENTER,cap.size.x,14,SUN)
 
 func draw_level_selector() -> void:
 	var index := level_index()
-	label_at(Vector2(468,29),level.title,12,CREAM)
 	if home_requested.has_connections():
 		draw_rect(HOME_BUTTON,FOREST)
 		label_at(HOME_BUTTON.position+Vector2(17,18),"HOME",12,CREAM)
@@ -2179,6 +2279,7 @@ func advance_ant_retreat(delta: float) -> void:
 	if state.ant_retreat.is_empty(): return
 	state.ant_retreat_age+=delta
 	if ant_retreat_tail()>=state.ant_retreat.size()-0.5:
+		if level.ant_burrow_retires_after_fruit: state.burrow_last_departure=state.burrow_walk_time
 		state.ant_retreat.clear()
 		state.ant_retreat_phases.clear()
 	elif delta>0.0:
@@ -2252,6 +2353,7 @@ func apply_two_cell_worm(delta: Vector2i) -> void:
 		slide_cells.append(key)
 	state.worm_cells.assign(plan.worm_cells)
 	state.worm_joined=plan.joined
+	worm_seam_at=visual_clock if old_joined!=state.worm_joined else -1.0
 	if not old_joined and state.worm_joined: state.worm_rejoined=true
 	state.worm=state.worm_cells[0]
 	slide_age=0.0
@@ -2259,7 +2361,7 @@ func apply_two_cell_worm(delta: Vector2i) -> void:
 	state.message="The worm split automatically around the obstacle." if old_joined and not state.worm_joined else "The two halves joined automatically." if not old_joined and state.worm_joined else "Slide the roots into the worm's empty cells."
 
 func can_move(delta: Vector2i) -> bool:
-	if slide_age<1.0 or ending_time>=0 or state.layer not in level.active_layers: return false
+	if worm_seam_at>=0 or slide_age<1.0 or ending_time>=0 or state.layer not in level.active_layers: return false
 	if actions_locked(): return false
 	if not state.caterpillar_run.is_empty(): return false
 	if state.layer==0 and not level.has_mechanic("canopy"): return false
@@ -2295,7 +2397,7 @@ func can_move(delta: Vector2i) -> bool:
 				var beyond := pushed+delta
 				if not inside(beyond) or beyond in level.surface_water_tiles or ground_obstacle(beyond) or fruit_occupies(beyond) or beyond==state.seed:
 					return false
-				return beyond==level.ant_nest or beyond in state.ant_sections or not ant_occupies(beyond)
+				return beyond==level.ant_nest or not ant_occupies(beyond)
 			return not ant_occupies(pushed)
 	return true
 
@@ -2366,6 +2468,7 @@ func advance_surface_walk(delta: float) -> void:
 
 func undo_move() -> void:
 	root_slide_origins.clear()
+	worm_seam_at=-1.0
 	worm_slide_from.clear()
 	slide_cells.clear()
 	cancel_surface_walk()
@@ -2374,6 +2477,7 @@ func undo_move() -> void:
 	slide_age=1.0
 	last_step_at=-1.0
 	var old_layer: int=state.layer
+	butterfly_sound.stop()
 	if sniff_sound: sniff_sound.stop()
 	if clear_music: clear_music.stop()
 	if push_sound: push_sound.stop()
@@ -2391,6 +2495,9 @@ func undo_move() -> void:
 	recompute()
 
 func move_actor(delta: Vector2i) -> void:
+	guide_direction=delta
+	guide_flash_at=visual_clock
+	queue_redraw()
 	if state.layer==1 and ground_motion_active(): return
 	if actions_locked(): return
 	if not can_move(delta):
@@ -2424,7 +2531,7 @@ func move_actor(delta: Vector2i) -> void:
 			var section := state.ant_sections.find(state.ball)
 			if section>=0:
 				var destination := state.ball+delta
-				var absorbed := destination==level.ant_nest or destination in state.ant_sections
+				var absorbed := destination==level.ant_nest
 				var walk: Dictionary=state.ant_walk.get(state.ball,{})
 				if absorbed:
 					state.ant_sections.remove_at(section)
@@ -2688,7 +2795,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					if direction!=Vector2i.ZERO: move_actor(direction)
 		queue_redraw()
 	if not event is InputEventKey or not event.pressed or event.echo: return
-	if event.keycode in [KEY_Q,KEY_E,KEY_A,KEY_D,KEY_ESCAPE]: cancel_surface_walk()
+	if event.keycode in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT,KEY_ESCAPE]: cancel_surface_walk()
 	match event.keycode:
 		KEY_SHIFT,KEY_TAB: select_layer(next_layer())
 		KEY_1: select_layer(0)
@@ -2696,10 +2803,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_3: select_layer(2)
 		KEY_4: select_layer(3)
 		KEY_5: select_layer(4)
-		KEY_Q: move_actor(DIRECTIONS[0])
-		KEY_E: move_actor(DIRECTIONS[1])
-		KEY_A: move_actor(DIRECTIONS[2])
-		KEY_D: move_actor(DIRECTIONS[3])
+		KEY_A,KEY_LEFT: move_actor(DIRECTIONS[0])
+		KEY_W,KEY_UP: move_actor(DIRECTIONS[1])
+		KEY_S,KEY_DOWN: move_actor(DIRECTIONS[2])
+		KEY_D,KEY_RIGHT: move_actor(DIRECTIONS[3])
 		KEY_Z: undo_move()
 		KEY_R: reset_garden()
 		KEY_V: change_view(state.layer,not overview)
@@ -2707,7 +2814,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	queue_redraw()
 
 func rock(p: Vector2, s: float=1.0) -> void:
-	GroundProps.draw(self,GroundProps.ROCK,p,s*TILE.x/28.0)
+	var pixel := s*TILE.x/28.0
+	var rect := Rect2(p-GroundProps.ANCHOR*pixel,GroundProps.ROCK.get_size()*pixel)
+	GroundProps.draw(self,GroundProps.ROCK,p,pixel,canopy_occluder_opacity(rect))
 
 func draw_linked_rock(p: Vector2, s: float) -> void:
 	rock(p,s)

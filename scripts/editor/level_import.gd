@@ -38,7 +38,7 @@ static func surface(level) -> Array[Dictionary]:
 	for cell in state.ant_sections: items.append(item("ant",cell))
 	for rival in state.rivals: items.append(item("rival",rival.cell,rival.facing))
 	# The decorative props already occupy individual collision cells in obstacles.
-	for cell in level.obstacles: items.append(item("rock",cell))
+	for cell in level.obstacles: items.append(item("gilded_border" if level.is_gilded_cell(cell) else "rock",cell))
 	for key in level.initial_pipes:
 		if level.initial_pipes[key].get("surface_rock",false): items.append(item("rock",Vector2i(key.x,key.y)))
 	for cell in level.surface_water_tiles: items.append(item("surface_water",cell))

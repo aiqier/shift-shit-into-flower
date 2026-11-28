@@ -21,7 +21,7 @@ func walk_to(target: Vector2i) -> void:
 		var at: Vector2i=pending.pop_front()
 		for direction in world.DIRECTIONS:
 			var next: Vector2i=at+direction
-			if not world.inside(next) or parents.has(next) or next==world.state.ball or world.surface_blocks_beetle(next): continue
+			if not world.inside(next) or parents.has(next) or next==world.state.ball or world.surface_blocks_beetle(next) or next in world.level.surface_water_tiles: continue
 			parents[next]=at
 			pending.append(next)
 	check(parents.has(target),"The beetle can reach its next pushing position")
@@ -78,10 +78,10 @@ func _initialize() -> void:
 	check(world.next_level() and world.level.id=="shift_track_fruit","2.2 leads to 2.3")
 	check(world.state.seed==world.GameState.ABSENT and world.state.fruit_remaining==4 and world.state.fruit_fall==1,"2.3 starts with fruit already on the ground")
 	check(not world.ant_path_to(world.level.ant_cheese).is_empty() and world.fruit_ant_path().is_empty(),"The original trail goes to cheese")
-	for key in "EQAADAQQAQEEEEEQEDDDEDAAAAADAQQQAQEEQEDDQEEEDDAAAAEQQAADDADEEEEQEDDADDEEQAADAQQQQQDAAQQEEQEDADEQEDDDDADDEEQAADAQQQAQEE":
+	for key in "QQQQEEEQEDDDADEEDEQQQEQAAAQADDDQAADDEEEEDEQQEQAAAQADDEDDAAQEEEDEQQQQEQAAA":
 		step(world.DIRECTIONS["QEAD".find(key)])
 	var path: Array=world.fruit_ant_path()
-	check(path.size()==5 and world.state.ant_sections.size()==4,"All four ant groups form the new fruit route")
+	check(path.size()==4 and world.state.ant_sections.size()==6,"The new route connects the nest to the apple")
 	for i in range(4):
 		world.advance_ant(world.ANT_CUT_SECONDS)
 		world.advance_ant((path.size()-1)*world.ANT_CARRY_SECONDS)
@@ -89,13 +89,13 @@ func _initialize() -> void:
 	world._process(world.ROOT_GROWTH_SECONDS)
 	world._process(world.ANT_WALK_SECONDS*path.size())
 	check(world.state.fruit_remaining==0 and world.state.seed==world.level.target and world.state.root_growth==1,"Ants uncover a rooted seed")
-	for key in "QEDDADEE":
+	for key in "AADAAQQEDDDADE":
 		step(world.DIRECTIONS["QEAD".find(key)])
 	world._process(world.DUNG_DELIVERY_SECONDS)
 	check(world.state.bloomed and world.state.goal_reached,"The same dung ball finishes 2.3")
 	world.undo_move()
 	check(not world.state.bloomed and world.inside(world.state.ball),"Undo restores the last dung push")
 	world.reset_garden()
-	check(world.state.ant_sections.size()==4 and world.state.fruit_remaining==4 and world.state.seed==world.GameState.ABSENT,"Restart restores fruit and the original ants")
+	check(world.state.ant_sections.size()==6 and world.state.fruit_remaining==4 and world.state.seed==world.GameState.ABSENT,"Restart restores fruit and the original ants")
 	print("Shift Track: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)

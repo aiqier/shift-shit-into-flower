@@ -7,7 +7,9 @@ func slide_keys(keys: String) -> void:
 		var direction: Vector2i=world.DIRECTIONS["QEAD".find(key)]
 		check(world.can_move(direction),"The worm can slide the next root block")
 		world.move_actor(direction)
-		world._process(world.SLIDE_SECONDS)
+		var hold: float=0.0
+		if world.worm_seam_at>=0: hold=world.WORM_STITCH_HOLD if world.state.worm_joined else world.WORM_SPLIT_HOLD
+		world._process(world.SLIDE_SECONDS+hold)
 		check(not world.state.pipes.has(Vector3i(world.state.worm.x,world.state.worm.y,2)),"The worm occupies the empty space")
 
 func tutorial_water(pipes: Dictionary) -> bool:
@@ -92,8 +94,19 @@ func _initialize() -> void:
 	world.advance_view(world.SHIFT_SECONDS)
 	world._process(world.SEED_HEARTBEAT_SECONDS+world.PLANT_STAGE_SECONDS*2)
 	check(world.state.plant_growth==2 and not world.state.bloomed,"Water and available sunlight grow leaves and a bud")
-	step(Vector2i.UP)
-	step(Vector2i.UP)
+	check(not world.can_move(Vector2i.UP),"The surface route requires a change of side")
+	walk_to(Vector2i(2,3))
+	step(Vector2i.RIGHT)
+	check(world.state.ball==Vector2i(4,3),"The ball reaches D5")
+	step(Vector2i.RIGHT)
+	check(world.state.water_fall_cell==Vector2i(5,3) and world.state.ball==world.GameState.ABSENT,"The ball sinks at D6")
+	world.undo_move()
+	world.undo_move()
+	check(world.state.ball==before.ball,"Undo restores the ball at D4")
+	for key in "QADDAADDEEEEEQQQ":
+		var direction: Vector2i=world.DIRECTIONS["QEAD".find(key)]
+		walk_to(world.state.ball-direction)
+		step(direction)
 	world._process(world.DUNG_DELIVERY_SECONDS)
 	world._process(world.GROUND_END_FINISH)
 	check(world.level_complete,"3.1 finishes with fertilizer and a bloom")
@@ -101,7 +114,7 @@ func _initialize() -> void:
 	check(world.next_level() and world.level.id=="shift_hands_fruit","3.2 advances to the reordered 3.3")
 	check(world.state.beetle==Vector2i(0,3) and world.state.beetle_facing==Vector2i.RIGHT and world.state.ball==Vector2i(1,2),"3.3 uses D1 for the player and C2 for dung")
 	check(world.level.target==Vector2i(4,2) and world.level.ant_nest==Vector2i(2,3) and world.level.ant_cheese==Vector2i(2,6),"3.3 matches the supplied C5 apple, D3 nest and G3 cheese")
-	check(world.state.ant_sections==[Vector2i(2,4),Vector2i(2,5)] and world.level.watch_cells==[Vector2i(7,2),Vector2i(7,3),Vector2i(7,4)] and world.level.obstacles==world.level.watch_cells,"3.3 keeps the supplied ants and adds the requested watch at C8-D8-E8")
+	check(world.state.ant_sections==[Vector2i(2,4),Vector2i(2,5)] and world.level.watch_cells.is_empty() and world.level.obstacles==[Vector2i(7,2),Vector2i(7,3),Vector2i(7,4)],"3.3 keeps the ants and ordinary rocks at C8-D8-E8")
 	var original_b1=load("res://levels/shift_hands_together.tres")
 	check(world.level.root_region==Rect2i(3,3,3,3) and world.level.root_empty_cells==2,"3.3 now uses the prototype's 3x3 two-cell board")
 	check(world.state.worm_cells.size()==2 and world.state.worm_joined,"3.3 starts with one joined two-cell worm")
@@ -109,22 +122,21 @@ func _initialize() -> void:
 	slide_keys("EDAQQEQQ")
 	check(world.state.wet.has(world.level.root_outlet) and not world.state.watered,"3.3's new eight-step roots connect while waiting for the apple seed")
 	check(world.load_level(original_b1),"Load 3.2 to check its unchanged solution")
+	check(world.level.watch_cells==[Vector2i(7,5),Vector2i(7,6),Vector2i(7,7)],"3.2 has the pocket watch at F8-G8-H8")
 	# Prepare the roots first, then verify that fruit still prevents watering.
 	slide_keys("QEDAAQQEEDA")
 	check(world.state.wet.has(world.level.root_outlet) and not world.state.watered,"Joined roots wait for the seed inside the fruit")
 	world.select_layer(1)
 	world.advance_view(world.SHIFT_SECONDS)
 	step(Vector2i.RIGHT)
-	for push in [
-		[Vector2i(1,3),Vector2i.RIGHT],[Vector2i(2,3),Vector2i.RIGHT],
-		[Vector2i(4,2),Vector2i.DOWN],[Vector2i(4,3),Vector2i.DOWN],
-		[Vector2i(3,5),Vector2i.RIGHT],[Vector2i(5,6),Vector2i.UP],
-		[Vector2i(5,5),Vector2i.UP],[Vector2i(4,3),Vector2i.RIGHT],
-		[Vector2i(6,4),Vector2i.UP],[Vector2i(7,2),Vector2i.LEFT],
-		[Vector2i(6,2),Vector2i.LEFT],
+	for direction in [
+		Vector2i.RIGHT, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.DOWN,
+		Vector2i.RIGHT, Vector2i.RIGHT, Vector2i.UP, Vector2i.UP,
+		Vector2i.LEFT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.DOWN,
+		Vector2i.LEFT, Vector2i.UP, Vector2i.UP,
 	]:
-		walk_to(push[0])
-		step(push[1])
+		walk_to(world.state.ball-direction)
+		step(direction)
 	var path: Array=world.fruit_ant_path()
 	check(path.size()==5,"All four groups reach the fruit")
 	for i in range(4):
@@ -136,8 +148,8 @@ func _initialize() -> void:
 	check(world.state.seed==world.level.target and world.state.watered,"The revealed seed roots into the prepared water network")
 	world._process(world.SEED_HEARTBEAT_SECONDS+world.PLANT_STAGE_SECONDS*2)
 	check(world.state.plant_growth==2 and not world.state.bloomed,"A watered seed grows before fertilizer blooms it")
-	walk_to(Vector2i(5,2))
-	step(Vector2i.LEFT)
+	walk_to(Vector2i(3,4))
+	step(Vector2i.UP)
 	walk_to(Vector2i(3,3))
 	step(Vector2i.UP)
 	world._process(world.DUNG_DELIVERY_SECONDS)

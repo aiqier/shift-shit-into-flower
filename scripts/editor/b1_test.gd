@@ -33,7 +33,7 @@ func draw_hud() -> void:
 	canopy_text(Vector2(24,748),"根系已接通水源。可以继续测试，或返回编辑器修改。" if state.watered else "根系尚未接通：通过滑动调整位置，让水源连接植物根。",15,SUN)
 	var frame: Rect2i=level.root_region
 	canopy_text(Vector2(24,775),"滑动区 %s%d—%s%d  |  空位 %d  |  步数 %d  |  已通水根块 %d" % [String.chr(65+frame.position.y),frame.position.x+1,String.chr(64+frame.end.y),frame.end.x,level.root_empty_cells,state.moves,state.wet.size()],14,LEAF)
-	canopy_text(Vector2(24,802),"点击方向 / Q E A D 滑动    Z 撤销    R 重新测试    ESC 返回编辑器",14,BRANCH)
+	canopy_text(Vector2(24,802),"点击方向 / WASD 滑动    Z 撤销    R 重新测试    ESC 返回编辑器",14,BRANCH)
 
 func handle_level_navigation(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:

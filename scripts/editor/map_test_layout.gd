@@ -32,6 +32,9 @@ static func build(items: Array) -> Dictionary:
 		match item.kind:
 			"ant": ants.append(item.cell)
 			"mycelium": definition.mycelium_tiles.append(item.cell)
+			"gilded_border":
+				definition.gilded_border=true
+				definition.obstacles.append(item.cell)
 			"rock": definition.obstacles.append(item.cell)
 			"surface_water": definition.surface_water_tiles.append(item.cell)
 			"resin": definition.resin_tiles.append(item.cell)

@@ -41,7 +41,7 @@ func _initialize() -> void:
 	check_root_layout()
 	check_snapshot_isolation()
 	check_ant_routes()
-	check_ant_merges()
+	check_ant_push_limits()
 	print("Level loading: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)
 
@@ -73,9 +73,10 @@ func check_basic_level() -> void:
 	w._process(w.END_BLOOM_START+w.BLOOM_SECONDS*0.5)
 	check(not w.clear_music.playing and w.flower_progress()>0,"The flower opens before the clear cue")
 	w._process(w.END_BLOOM_DONE-w.ending_time)
-	check(w.clear_music.playing and w.get_node("LevelMusic").stream_paused,"The clear cue starts after the final bloom frame")
+	check(w.clear_music.playing and not w.butterfly_sound.playing,"Ground flight uses settlement music only")
 	check(not w.level_complete and w.flower_progress()==1,"Ground flight follows the open flower before advancing")
 	w._process(w.GROUND_END_FINISH-w.ending_time)
+	check(w.clear_music.playing and not w.butterfly_sound.playing and w.get_node("LevelMusic").stream_paused,"Settlement music continues through ground flight")
 	check(w.level_complete and w.flower_progress()==1 and w.state.layer==1,"Basic completion finishes without a canopy sequence")
 	w.undo_move()
 	check(not w.clear_music.playing and not w.get_node("LevelMusic").stream_paused,"Undo restores the gameplay audio")
@@ -100,7 +101,7 @@ func check_detour_level() -> void:
 	check(w.state.rivals.size()==4 and w.level.obstacles==[Vector2i(2,0),Vector2i(4,2),Vector2i(6,6)],"Four guards share the board with the A3, C5 and G7 rocks")
 	for approach in [{"keys_sequence":"QQQQAAAQ","guard":1},{"keys_sequence":"QQQQQQQAAADDD","guard":2}]:
 		for key in approach.keys_sequence:
-			press([KEY_Q,KEY_E,KEY_A,KEY_D]["QEAD".find(key)])
+			press([KEY_A,KEY_W,KEY_S,KEY_D]["QEAD".find(key)])
 			w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
 			w._process(w.SLIDE_SECONDS)
 		check(w.state.rival_failed and w.state.rival_theft.get("index")==approach.guard,"The guard intercepts the exposed approach "+str(approach.keys_sequence))
@@ -109,7 +110,7 @@ func check_detour_level() -> void:
 	for key in detour:
 		var index := "QEAD".find(key)
 		check(w.can_move(w.DIRECTIONS[index]),"Each step of the detour is playable")
-		press([KEY_Q,KEY_E,KEY_A,KEY_D][index])
+		press([KEY_A,KEY_W,KEY_S,KEY_D][index])
 		w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
 		if w.state.dung_delivery_age<0: w._process(w.SLIDE_SECONDS)
 	check(w.state.moves==detour.length() and w.state.dung_delivery_age==0 and not w.state.rival_failed,"The dung reaches the bud around both sightlines")
@@ -313,17 +314,16 @@ func check_ant_routes() -> void:
 	w.state.ant_sections.assign([Vector2i(3,3),Vector2i(3,2),Vector2i(4,2),Vector2i(5,2)])
 	check(w.fruit_ant_path()==path,"Groups extending sideways past the fruit contact are excluded")
 
-func check_ant_merges() -> void:
+func check_ant_push_limits() -> void:
 	load_shortcut_fixture()
 	w.state.ant_sections[2]=Vector2i(4,4)
 	var start: Dictionary=w.state.capture()
+	check(not w.can_move(Vector2i.LEFT),"Two consecutive ant groups block the push")
+	check(not w.click_cell_available(w.state.ball),"The blocked push is unavailable to the mouse")
 	w.move_actor(Vector2i.LEFT)
-	w.advance_ball_push(w.DUNG_SHAPE_SECONDS+w.DUNG_PUSH_SECONDS)
-	check(w.state.ball==Vector2i(5,4) and w.state.ant_sections==[Vector2i(4,2),Vector2i(4,4),Vector2i(3,3)],
-		"A dung shove merges two ant sections into one occupied cell")
-	check(w.state.ant_walk.is_empty(),"Merging resting groups doesn't start a march")
-	w.undo_move()
-	check(w.state.capture()==start,"Undo restores the separate groups after merging")
+	check(w.state.ball==start.ball and w.state.beetle==start.beetle and w.state.ant_sections==start.ant_sections,
+		"A blocked shove leaves the ball, beetle and both groups in place")
+	check(w.state.ball_push.is_empty() and w.state.moves==start.moves and w.history.is_empty(),"A blocked shove starts no move")
 
 	load_shortcut_fixture()
 	w.state.ant_sections.assign([Vector2i(3,3)])

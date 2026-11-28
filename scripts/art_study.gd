@@ -148,7 +148,7 @@ func draw_hud() -> void:
 	label_at(Vector2(806,53),"MOVES  %02d" % state.moves,17,INK)
 	draw_line(Vector2(36,728),Vector2(924,728),INK,1)
 	label_at(Vector2(38,759),"Bring the dung to the flower bud.",19,INK)
-	label_at(Vector2(38,791),"Q E A D  MOVE     CLICK  STEP     Z  UNDO     R  RESTART     ESC  HOME",14,INK)
+	label_at(Vector2(38,791),"WASD  MOVE     CLICK  STEP     Z  UNDO     R  RESTART     ESC  HOME",14,INK)
 
 func draw_ending_hud() -> void:
 	draw_hud()

@@ -100,6 +100,8 @@ func load_layout(definition: Resource) -> void:
 	brush = ""
 	selection = -1
 	board.art.level.ant_burrow.assign(definition.ant_burrow)
+	board.art.level.ant_burrow_occupied=definition.ant_burrow_occupied
+	board.art.level.ant_burrow_retires_after_fruit=definition.ant_burrow_retires_after_fruit
 	refresh()
 
 func start_test() -> void:
@@ -110,6 +112,8 @@ func start_test() -> void:
 		return
 	var view=load("res://scripts/editor/b1_test.gd").new()
 	result.level.ant_burrow.assign(board.art.level.ant_burrow)
+	result.level.ant_burrow_occupied=board.art.level.ant_burrow_occupied
+	result.level.ant_burrow_retires_after_fruit=board.art.level.ant_burrow_retires_after_fruit
 	view.level=result.level
 	view.home_requested.connect(stop_test)
 	test_view=view

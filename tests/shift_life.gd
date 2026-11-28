@@ -14,19 +14,15 @@ func eat_path(first_run: int, second_run: int) -> void:
 func assemble_fruit_route() -> void:
 	world.select_layer(1)
 	world.advance_view(world.SHIFT_SECONDS)
-	step(Vector2i.RIGHT)
-	for push in [
-		[Vector2i(1,3),Vector2i.RIGHT],[Vector2i(2,3),Vector2i.RIGHT],
-		[Vector2i(4,2),Vector2i.DOWN],[Vector2i(4,3),Vector2i.DOWN],
-		[Vector2i(3,5),Vector2i.RIGHT],[Vector2i(5,6),Vector2i.UP],
-		[Vector2i(5,5),Vector2i.UP],[Vector2i(4,3),Vector2i.RIGHT],
-		[Vector2i(6,4),Vector2i.UP],[Vector2i(7,2),Vector2i.LEFT],
-		[Vector2i(6,2),Vector2i.LEFT],
-	]:
-		walk_to(push[0])
-		step(push[1])
+	if world.level.id=="shift_life_together":
+		check(world.ant_path_to(world.level.ant_cheese).size()==5,"Four ant groups initially connect A3 to F3")
+		push_ball("AAQQEEDDDADEEQQAQQEEDDAADEEEDDAQAQEQQQADADEE")
+	else:
+		check(world.ant_path_to(world.level.ant_cheese).size()==3,"Two groups initially connect D5 to G5")
+		push_ball("EEDDDDAAQQQEEQQAAADEEQEDD")
 	var path: Array=world.fruit_ant_path()
-	check(path.size()==5,"All four groups connect to the dropped fruit")
+	var expected_length := 5 if world.level.id=="shift_life_together" else 2
+	check(path.size()==expected_length,"The shifted ant trail reaches the dropped fruit")
 	for i in range(4):
 		world.advance_ant(world.ANT_CUT_SECONDS)
 		world.advance_ant((path.size()-1)*world.ANT_CARRY_SECONDS)
@@ -35,11 +31,17 @@ func assemble_fruit_route() -> void:
 	world._process(world.ANT_WALK_SECONDS*path.size())
 	check(world.state.seed==world.level.target and world.state.root_growth==1,"Fruit reveals a rooted seed")
 
+func push_ball(keys: String) -> void:
+	for key in keys:
+		var direction: Vector2i=world.DIRECTIONS["QEAD".find(key)]
+		walk_to(world.state.ball-direction)
+		step(direction)
+
 func deliver_and_finish() -> void:
-	walk_to(Vector2i(5,2))
-	step(Vector2i.LEFT)
-	walk_to(Vector2i(3,3))
-	step(Vector2i.UP)
+	if world.level.id=="shift_life_together":
+		push_ball("EDDE")
+	else:
+		push_ball("ED")
 	world._process(world.DUNG_DELIVERY_SECONDS)
 	finish_butterfly()
 
@@ -62,8 +64,20 @@ func _initialize() -> void:
 	for definition in world.LEVELS: check(definition.validate().is_empty(),"All nine chapter layouts validate")
 	world.load_level(load("res://levels/shift_life_light.tres"))
 	check(world.state.watered and not world.ground_receives_light(world.level.target),"4.1 starts watered but shaded")
-	step(Vector2i.UP)
-	step(Vector2i.UP)
+	check(world.state.rivals.size()==1 and world.state.rivals[0].cell==Vector2i(1,2) and world.state.rivals[0].facing==Vector2i.RIGHT,"4.1 has the specified C2 enemy facing D")
+	check(world.state.beetle==Vector2i(5,6) and world.state.beetle_facing==Vector2i.RIGHT and world.state.ball==Vector2i(2,5),"The user table places the hero G6 facing D and dung F3")
+	check(world.level.resin_tiles==[Vector2i(5,4)] and Vector2i(4,2) in world.level.obstacles and Vector2i(3,5) in world.level.obstacles and world.level.obstacles.size()==30,"Original E6 resin and exactly C5/F4 interior rocks match the user table")
+	for y in range(8):
+		for x in range(8):
+			if x in [0,7] or y in [0,7]: check(Vector2i(x,y) in world.level.obstacles,"All perimeter cells are stones")
+	push_ball("EEE")
+	check(world.state.rival_failed,"The left route exposes the dung at C3 to the east-facing C2 enemy")
+	world.undo_move()
+	world.advance_view(world.SHIFT_SECONDS)
+	check(not world.state.rival_failed,"Undo restores the move before the enemy spots the dung")
+	world.reset_garden()
+	push_ball("EDDDEEEQQ")
+	check(world.state.cleared_resin==[Vector2i(5,4)],"The dung clears the original E6 resin, opening the turning position")
 	world._process(world.DUNG_DELIVERY_SECONDS)
 	check(world.state.fertilizer_burned and not world.state.bloomed,"Fertilizer before sunlight kills the seed")
 	world.reset_garden()
@@ -104,26 +118,67 @@ func _initialize() -> void:
 	world.select_layer(1)
 	world.advance_view(world.SHIFT_SECONDS)
 	world._process(world.SEED_HEARTBEAT_SECONDS+world.PLANT_STAGE_SECONDS*2)
-	step(Vector2i.UP)
-	step(Vector2i.UP)
+	push_ball("EDDDEEEQQ")
+	check(world.state.cleared_resin==[Vector2i(5,4)],"The dung clears the original E6 resin, opening the turning position")
+	check(not world.state.rival_failed,"The C5 rock shields the safe right-hand dung route from the enemy")
 	world._process(world.DUNG_DELIVERY_SECONDS)
 	finish_butterfly()
 	world.undo_move()
 	check(not world.state.fertilized and not world.state.goal_reached and world.ending_time<0,"Undo restores the last dung push and exits the finale")
 	world.reset_garden()
 	check(not world.state.fertilized and world.state.eaten.is_empty(),"Restart resets both sky and surface")
+	check(world.state.cleared_resin.is_empty() and world.has_resin(Vector2i(5,4)),"Restart restores the E6 resin after the verified clearing route")
 	for name in ["fruit","together"]:
 		world.load_level(load("res://levels/shift_life_%s.tres" % name))
 		check(world.state.fruit_fall<0 and world.state.seed==world.GameState.ABSENT,"Fruit starts on its canopy support")
-		var first_run := 2 if name=="together" else 1
-		eat_path(first_run,3)
+		if name=="together":
+			world.select_layer(0)
+			world.advance_view(world.SHIFT_SECONDS)
+			check(world.level.target==Vector2i(5,0) and world.level.eat_limit==6,"4.3 restores the fixed A6 apple and adds six-trip decisions")
+			check(world.level.surface_water_tiles==[Vector2i(world.level.water_source.x,world.level.water_source.y)],"4.3 ground water at E7 aligns with the underground source")
+			check(world.level.sunlight_offset==Vector2i.ZERO and not world.ground_receives_light(world.level.target),"The apple-bearing A6 leaf directly shades the plant")
+			for keys in ["QEQEDA","EQEQED","EQEDAD","QEDEQE","EQEDEQ"]:
+				var choices: Array[int]=[]
+				for key in keys:
+					var legal := 0
+					for direction in world.DIRECTIONS:
+						if world.can_move(direction): legal+=1
+					choices.append(legal)
+					world.move_actor(world.DIRECTIONS["QEAD".find(key)])
+					world.advance_canopy_run(world.CANOPY_STEP_SECONDS*8)
+				check(world.state.canopy_runs_used==6 and world.state.pupated and world.canopy_present(world.state.caterpillar),"All selected 4.3 routes use six trips and safely pupate")
+				if keys in ["QEQEDA","EQEQED","EQEDAD"]: check(world.state.fruit_fall<0 and not world.ground_receives_light(world.level.target),"The six-trip decoys retain the A6 apple and shade")
+				else: check(world.state.fruit_fall==0 and world.state.fallen_leaves.has(world.level.target),"Both successful six-trip routes drop the A6 apple and shade")
+				if keys=="EQEDEQ": check(choices==[4,2,2,2,2,2],"The selected route has six real decisions, matching Python enumeration")
+				else:
+					world.reset_garden()
+					world.select_layer(0)
+					world.advance_view(world.SHIFT_SECONDS)
+		else:
+			world.select_layer(0)
+			world.advance_view(world.SHIFT_SECONDS)
+			check(world.level.eat_limit==3 and not world.ground_receives_light(world.level.target),"4.2 starts with three segments and a directly shaded B5 apple")
+			check(world.canopy_step_allowed(Vector2i(4,2),Vector2i(4,1)),"The hanging B5 apple allows walking on its leaf from C5")
+			check(not world.canopy_step_allowed(Vector2i(5,1),Vector2i(5,0)),"The connected A6 stone blocks entry from B6")
+			for keys in ["EQE","DED","EDE"]:
+				for key in keys:
+					world.move_actor(world.DIRECTIONS["QEAD".find(key)])
+					world.advance_canopy_run(world.CANOPY_STEP_SECONDS*8)
+					check(world.state.caterpillar!=world.level.target and world.level.target not in world.state.eaten and Vector2i(5,0) not in world.state.eaten,"Each 4.2 trip avoids the apple and stone cells")
+				check(world.state.pupated and world.canopy_present(world.state.caterpillar),"Each selected 4.2 route uses three trips and safely pupates")
+				if keys=="EQE": check(world.state.fruit_fall<0 and not world.ground_receives_light(world.level.target),"EQE is a late failure with the apple and shade still present")
+				else: check(world.state.fruit_fall==0 and world.state.fallen_leaves.has(world.level.target) and world.state.fallen_rocks.has(Vector2i(5,0)),"Both valid routes detach the B5 apple/shade and A6 stone")
+				if keys!="EDE":
+					world.reset_garden()
+					world.select_layer(0)
+					world.advance_view(world.SHIFT_SECONDS)
 		check(world.state.fruit_fall==0,"Removing the fruit support starts its fall")
 		world._process(world.FRUIT_FALL_SECONDS)
 		check(world.state.fruit_fall==1,"Fruit settles on the ground before ants can collect it")
 		assemble_fruit_route()
 		if name=="together":
 			check(not world.state.watered and not world.state.bloomed,"4.3 still needs underground water")
-			slide_keys("QEDAAQQEEDA")
+			slide_keys("EEQQEQ")
 			check(world.state.watered,"The worm completes the root network")
 			world.select_layer(1)
 			world.advance_view(world.SHIFT_SECONDS)
@@ -131,6 +186,6 @@ func _initialize() -> void:
 		check(world.state.plant_growth==2,"Water and light grow the seed into a leafy bud")
 		deliver_and_finish()
 		world.reset_garden()
-		check(world.state.fruit_fall<0 and world.state.ant_sections.size()==4 and world.state.eaten.is_empty(),"Restart restores fruit, ants and canopy")
+		check(world.state.fruit_fall<0 and world.state.ant_sections.size()==world.level.initial_state.ant_sections.size() and world.state.eaten.is_empty(),"Restart restores fruit, ants and canopy")
 	print("Shift Life: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)

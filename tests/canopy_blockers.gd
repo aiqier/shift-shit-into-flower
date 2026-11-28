@@ -32,14 +32,13 @@ func _initialize() -> void:
 	w.ending_time=-1.0
 	w.overview=false
 	w.view_progress=1.0
-	assert(w.canopy_stop(Vector2i.RIGHT)==Vector2i(3,2))
-	assert(w.canopy_click_direction(Vector2i(5,2))==Vector2i.ZERO)
+	assert(w.canopy_stop(Vector2i.RIGHT)==Vector2i(6,2))
+	assert(w.canopy_leaf_opacity(w.level.target)==0.38)
+	assert(w.canopy_click_direction(Vector2i(5,2))==Vector2i.RIGHT)
 	w.move_actor(Vector2i.RIGHT)
-	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*2)
-	assert(w.state.caterpillar==Vector2i(3,2) and w.state.canopy_runs_used==1)
-	assert(Vector2i(4,2) not in w.state.eaten)
-	w.move_actor(Vector2i.RIGHT)
-	assert(w.state.caterpillar_run.is_empty() and w.state.canopy_runs_used==1)
+	w.advance_canopy_run(w.CANOPY_STEP_SECONDS*5)
+	assert(w.state.caterpillar==Vector2i(6,2) and w.state.canopy_runs_used==1)
+	assert(Vector2i(4,2) in w.state.eaten and w.state.fruit_fall==0.0)
 	w.undo_move()
 	w.advance_view(w.SHIFT_SECONDS)
 	assert(w.state.caterpillar==Vector2i(1,2) and w.state.canopy_runs_used==0)
@@ -51,5 +50,5 @@ func _initialize() -> void:
 	assert(not w.can_move(Vector2i.RIGHT))
 	w.level.canopy_rocks.clear()
 	assert(w.canopy_stop(Vector2i.RIGHT)==Vector2i(6,2))
-	print("Canopy blockers: apple/stone stop, preview, full-trip settlement, invalid input, undo, cleared obstacle PASS")
+	print("Canopy objects: walk over hanging apple, translucent leaf, fruit falls after trip, stone blocks, undo PASS")
 	quit()

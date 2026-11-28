@@ -16,6 +16,7 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var target: Vector2i = Vector2i(4,2)
 @export var shaft: Vector2i = ABSENT
 @export var worm_layers: Array[int] = []
+@export var gilded_border := false
 @export var obstacles: Array[Vector2i] = []
 ## Ordered obstacle cells covered by one wooden walking cane.
 @export var cane_cells: Array[Vector2i] = []
@@ -31,6 +32,8 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var ant_nest: Vector2i = ABSENT
 ## Visible B1 tunnel from the surface nest to a deeper burrow.
 @export var ant_burrow: Array[Vector2i] = []
+@export var ant_burrow_occupied := true
+@export var ant_burrow_retires_after_fruit := false
 @export var ant_cheese: Vector2i = ABSENT
 @export var fruit_pieces: int = 0
 @export var fruit_in_canopy := false
@@ -227,9 +230,12 @@ func validate() -> PackedStringArray:
 		var cells: Array=groups[group]
 		var anchor: Vector3i=cells[0]
 		for key in cells: anchor=Vector3i(mini(anchor.x,key.x),mini(anchor.y,key.y),anchor.z)
-		if cells.size()!=4: errors.append("A linked root block must contain four cells.")
-		for offset in [Vector3i.ZERO,Vector3i(1,0,0),Vector3i(0,1,0),Vector3i(1,1,0)]:
-			if anchor+offset not in cells: errors.append("Linked root cells must form one 2x2 block.")
+		if cells.size()==2:
+			if absi(cells[0].x-cells[1].x)+absi(cells[0].y-cells[1].y)!=1: errors.append("A long root block must contain two adjacent cells.")
+		elif cells.size()==4:
+			for offset in [Vector3i.ZERO,Vector3i(1,0,0),Vector3i(0,1,0),Vector3i(1,1,0)]:
+				if anchor+offset not in cells: errors.append("Linked root cells must form one 2x2 block.")
+		else: errors.append("A linked root block must contain two or four cells.")
 	for key in root_links:
 		var peer: Variant = root_links[key]
 		if not initial_pipes.has(key) or not initial_pipes.has(peer):
@@ -293,3 +299,6 @@ func _inside(cell: Variant) -> bool:
 
 func _root_cell(cell: Variant) -> bool:
 	return cell is Vector3i and cell.x>=0 and cell.y>=0 and cell.x<BOARD_SIZE and cell.y<BOARD_SIZE and cell.z>=2 and cell.z<=4
+
+func is_gilded_cell(cell: Vector2i) -> bool:
+	return gilded_border and cell in obstacles and (cell.x in [0,BOARD_SIZE-1] or cell.y in [0,BOARD_SIZE-1])

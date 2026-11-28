@@ -5,11 +5,14 @@
 [resource]
 script = ExtResource("1")
 id = "shift_life_light"
-title = "4.1 SHIFT LIFE / LET LIGHT IN"
+title = "4.1 SHIFT LIFE / LET THERE BE LIGHT"
 active_layers = Array[int]([0, 1])
 start_layer = 1
 mechanics = PackedStringArray("push", "canopy")
 target = Vector2i(3, 1)
+gilded_border = true
+obstacles = Array[Vector2i]([Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0), Vector2i(5, 0), Vector2i(6, 0), Vector2i(7, 0), Vector2i(0, 1), Vector2i(7, 1), Vector2i(0, 2), Vector2i(7, 2), Vector2i(0, 3), Vector2i(7, 3), Vector2i(0, 4), Vector2i(7, 4), Vector2i(0, 5), Vector2i(7, 5), Vector2i(0, 6), Vector2i(7, 6), Vector2i(0, 7), Vector2i(1, 7), Vector2i(2, 7), Vector2i(3, 7), Vector2i(4, 7), Vector2i(5, 7), Vector2i(6, 7), Vector2i(7, 7), Vector2i(4, 2), Vector2i(3, 5)])
+resin_tiles = Array[Vector2i]([Vector2i(5, 4)])
 water_available = true
 eat_limit = 3
 sunlight_offset = Vector2i(1, 0)
@@ -42,7 +45,8 @@ canopy_edges = [
 [Vector2i(6, 4), Vector2i(7, 4)]
 ]
 initial_state = {
-"beetle": Vector2i(3, 4), "ball": Vector2i(3, 3),
+"beetle": Vector2i(5, 6), "beetle_facing": Vector2i(1, 0), "ball": Vector2i(2, 5),
+"rivals": [{"cell": Vector2i(1, 2), "facing": Vector2i(1, 0), "trapped": false}],
 "seed": Vector2i(3, 1), "root_growth": 1.0,
 "caterpillar": Vector2i(1, 4), "facing": Vector2i(0, -1)
 }

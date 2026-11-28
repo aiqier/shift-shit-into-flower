@@ -4,3 +4,9 @@
 
 # macOS metadata
 .DS_Store
+
+# Local puzzle prototypes, search outputs, and design previews
+/dung_puzzle/
+/caterpillar/
+/b1_worm/
+/design/

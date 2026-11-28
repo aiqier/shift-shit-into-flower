@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Each row follows DIRECTIONS (Q, E, A, D). Columns are the four authored frames.
+# Each row follows DIRECTIONS (NW, NE, SW, SE). Columns are the four authored frames.
 const HERO_SHEET := preload("res://assets/art_study/pixel/beetle_brown_anim.png")
 const RIVAL_SHEET := preload("res://assets/art_study/pixel/beetle_gray_anim.png")
 const FRAME_SIZE := Vector2(48,48)

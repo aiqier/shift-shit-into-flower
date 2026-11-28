@@ -106,7 +106,7 @@ func draw_hud() -> void:
 	panel(PIXEL_HOME,"HOME / 返回")
 	panel(PIXEL_UNDO,"Z  UNDO")
 	panel(PIXEL_RESET,"R  RESTART")
-	label_at(Vector2(304,788),"THE FLOWER OPENS" if level_complete else "Q E A D  MOVE     CLICK  WALK / PUSH",15,PIXEL_CREAM)
+	label_at(Vector2(304,788),"THE FLOWER OPENS" if level_complete else "WASD  MOVE     CLICK  WALK / PUSH",15,PIXEL_CREAM)
 	label_at(Vector2(304,808),"Bring the dung to the flower bud.",13,PIXEL_GOLD)
 
 func handle_level_navigation(event: InputEvent) -> bool:

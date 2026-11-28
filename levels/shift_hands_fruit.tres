@@ -5,13 +5,13 @@
 [resource]
 script = ExtResource("1")
 id = "shift_hands_fruit"
-title = "3.3 SHIFT HANDS / UNCOVER THE SEED"
+title = "3.3 SHIFT HANDS / IT TAKES TWO"
 active_layers = Array[int]([1, 2])
 start_layer = 1
 mechanics = PackedStringArray("push", "roots")
 target = Vector2i(4, 2)
+surface_water_tiles = Array[Vector2i]([Vector2i(6, 5)])
 obstacles = Array[Vector2i]([Vector2i(7, 2), Vector2i(7, 3), Vector2i(7, 4)])
-watch_cells = Array[Vector2i]([Vector2i(7, 2), Vector2i(7, 3), Vector2i(7, 4)])
 ant_nest = Vector2i(2, 3)
 ant_burrow = Array[Vector2i]([Vector2i(2, 3), Vector2i(2, 2), Vector2i(2, 1), Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0), Vector2i(5, 0), Vector2i(6, 0), Vector2i(6, 1)])
 ant_cheese = Vector2i(2, 6)
@@ -42,4 +42,4 @@ initial_state = {
 plant_requirements = PackedStringArray("seed", "water", "dung")
 goal_requirements = PackedStringArray("bloom")
 ending = "bloom"
-intro = "Uncover the seed above. Use Q/E/A/D below: the two-cell worm splits around obstacles and rejoins automatically."
+intro = "Uncover the seed above. Use WASD below: the two-cell worm splits around obstacles and rejoins automatically."

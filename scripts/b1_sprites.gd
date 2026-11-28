@@ -9,10 +9,12 @@ const QUAD := preload(DIR+"b1_quad_block.png")
 const WATER := preload(DIR+"b1_water_source.png")
 const OUTLET := preload(DIR+"b1_root_outlet.png")
 const WORM := preload(DIR+"worm_long_rose_se_sheet.png")
+const WRAP_FRAMES := preload(DIR+"worm_bandage_wrap.png")
 const WORM_WRAPPED := preload(DIR+"worm_long_rose_wrapped_se_sheet.png")
+const ASCENT_SHAFT := preload(DIR+"ant_ascent_shaft.png")
 const HOLE_BACK := preload(DIR+"ant_hole_back.png")
 const HOLE_FRONT := preload(DIR+"ant_hole_front.png")
-# Keys are bit masks of Q, E, A and D respectively.
+# Keys are bit masks of NW, NE, SW and SE respectively.
 const TUNNELS := {
 	3:preload(DIR+"ant_tunnel_rough_nw_ne.png"),5:preload(DIR+"ant_tunnel_rough_nw_sw.png"),
 	9:preload(DIR+"ant_tunnel_rough_nw_se.png"),6:preload(DIR+"ant_tunnel_rough_sw_ne.png"),
@@ -60,21 +62,39 @@ static func outlet(canvas: CanvasItem,p: Vector2,s: float,growth: float,pulse :=
 
 # Both sizes use the same blunt-ended rose artwork. The short worm is compressed,
 # never replaced with the old pointed-tail sprite.
-static func worm(canvas: CanvasItem, positions: Array[Vector2], joined: bool, bandaged: bool, clock: float, scale_factor: float) -> void:
+static func worm(canvas: CanvasItem, positions: Array[Vector2], joined: bool, bandaged: bool, clock: float, scale_factor: float, wrap_progress := -1.0) -> void:
 	if positions.size()==2 and joined:
 		var center := (positions[0]+positions[1])*0.5
 		var direction := positions[1]-positions[0]
-		worm_sprite(canvas,center,Vector2(direction.length()/scale_factor+38,38)*scale_factor,bandaged,clock,direction.x*direction.y<0)
+		worm_sprite(canvas,center,Vector2(direction.length()/scale_factor+38,38)*scale_factor,bandaged,clock,direction.x*direction.y<0,wrap_progress)
 	else:
 		for p in positions:
 			worm_sprite(canvas,p,Vector2(42,25)*scale_factor,false,clock,false)
 
-static func worm_sprite(canvas: CanvasItem, p: Vector2, size: Vector2, bandaged: bool, clock: float, mirrored: bool) -> void:
+static func worm_sprite(canvas: CanvasItem, p: Vector2, size: Vector2, bandaged: bool, clock: float, mirrored: bool, wrap_progress := -1.0) -> void:
 	var texture: Texture2D=WORM_WRAPPED if bandaged else WORM
 	var frame := 0 if fmod(clock,0.52)<0.30 else 1
 	var region := Rect2(19+frame*texture.get_width()/2.0,10,69,30)
+	if wrap_progress>=0.0:
+		texture=WRAP_FRAMES
+		region=Rect2(69*mini(7,int(wrap_progress*8)),0,69,30)
 	var points := PackedVector2Array([p-size*0.5,p+Vector2(size.x,-size.y)*0.5,p+size*0.5,p+Vector2(-size.x,size.y)*0.5])
 	var uv := PackedVector2Array()
 	for corner in [Vector2(1 if mirrored else 0,0),Vector2(0 if mirrored else 1,0),Vector2(0 if mirrored else 1,1),Vector2(1 if mirrored else 0,1)]:
 		uv.append((region.position+corner*region.size)/texture.get_size())
 	canvas.draw_polygon(points,PackedColorArray([Color.WHITE]),uv,texture)
+
+static func cut_effect(canvas: CanvasItem, first: Vector2, second: Vector2, s: float, t: float) -> void:
+	if t<0.0 or t>=1.0: return
+	var along := (second-first).normalized()
+	var stroke := along.orthogonal()
+	if stroke.y<0: stroke=-stroke
+	var center := (first+second)*0.5
+	var tip := roundi(lerpf(-11,12,smoothstep(0.0,0.45,t)))
+	var tail := roundi(lerpf(-12,11,smoothstep(0.53,1.0,t)))
+	for pixel in range(tail,tip+1):
+		var at := center+(stroke*pixel+along*0.06*pixel).round()*s
+		var width := 2 if absi(pixel)>8 else 3
+		var color := Color("ffe9bf") if pixel>tip-5 else Color("efaa89")
+		color.a=1.0-smoothstep(0.72,1.0,t)
+		canvas.draw_rect(Rect2(at.round(),Vector2(width,2)*s),color)

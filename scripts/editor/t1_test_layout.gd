@@ -7,7 +7,7 @@ static func build(items: Array, run_limit: int) -> Dictionary:
 	var result := {"level":null,"fruit_cells":[],"errors":PackedStringArray()}
 	var definition=Definition.new()
 	definition.id="t1_editor_test"
-	definition.title="T1 / SKY TEST"
+	definition.title="T / SKY TEST"
 	definition.active_layers.assign([0,1])
 	definition.start_layer=0
 	definition.mechanics=PackedStringArray(["canopy"])

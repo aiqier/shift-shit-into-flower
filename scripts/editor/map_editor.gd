@@ -8,7 +8,7 @@ const KINDS := {
 	"seed":"种子", "rock":"石头", "resin":"树脂", "rival":"强盗", "surface_water":"地表水"
 }
 const IMPORTED_ONLY_NAMES := {
-	"mycelium":"菌丝", "opening_dung":"开场粪球"
+	"gilded_border":"镀金边框", "mycelium":"菌丝", "opening_dung":"开场粪球"
 }
 const MAP_TABLE = preload("res://scripts/editor/map_table.gd")
 const ABSENT := Vector2i(-9,-9)

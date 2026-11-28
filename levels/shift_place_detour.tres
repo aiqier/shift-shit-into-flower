@@ -5,7 +5,7 @@
 [resource]
 script = ExtResource("1")
 id = "shift_place_detour"
-title = "1.2 SHIFT PLACE / GREEDY NEIGHBORS"
+title = "1.2 SHIFT PLACE / SNEAKING 101"
 mechanics = PackedStringArray("push")
 target = Vector2i(1, 3)
 obstacles = Array[Vector2i]([Vector2i(2, 0), Vector2i(4, 2), Vector2i(6, 6)])
