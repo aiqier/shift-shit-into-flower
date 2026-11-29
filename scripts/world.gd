@@ -435,7 +435,7 @@ func advance_world(delta: float) -> void:
 			advance_ball_push(delta)
 		else:
 			state.resin_trap_age=minf(AMBER_SET_SECONDS,state.resin_trap_age+delta)
-		state.message="Trapped in amber. Undo or restart."
+		state.message="Trapped in amber."
 		queue_redraw()
 		return
 	if ending_time>=0:
@@ -659,7 +659,7 @@ func settle_canopy() -> void:
 	if state.pupated:
 		play_butterfly_sound(PUPATION_SOUND)
 		state.message="Full now: the caterpillar becomes a pupa."
-	if not canopy_present(state.caterpillar): state.message="The leaf under the caterpillar fell. Press Z to undo."
+	if not canopy_present(state.caterpillar): state.message="The leaf under the caterpillar fell."
 	finish_step()
 
 func target_origin(n: int) -> Vector2:
@@ -770,6 +770,7 @@ func poly(points: Array, color: Color) -> void:
 
 # Five-column bitmap glyphs shared by the board axes and movement guides.
 const GLYPHS := {
+	"Z":[31,1,2,4,8,16,31], "s":[0,0,15,16,14,1,30], "a":[0,0,14,1,15,17,15],
 	"O":[14,17,17,17,17,17,14], "R":[30,17,17,30,20,18,17],
 	"U":[17,17,17,17,17,17,14], "h":[16,16,22,25,17,17,17],
 	"i":[4,0,12,4,4,4,14], "f":[6,8,8,28,8,8,8],
@@ -2243,7 +2244,7 @@ func start_rival_theft(thief: int, resin: Vector2i) -> void:
 	var duration := maxf(1.0,float(distance(rival.cell,stop)))*SLIDE_SECONDS
 	state.rival_theft={"index":thief,"age":0.0,"facing":-rival.facing,"done":false,"from":rival.cell,"stop":stop,"approach":duration,"trap":trapped}
 	state.rival_failed=not trapped
-	state.message="The gray beetle is approaching the resin." if trapped else "The gray beetle spotted the dung. Z: undo, R: restart."
+	state.message="The gray beetle is approaching the resin." if trapped else "The gray beetle spotted the dung."
 
 func advance_rival_theft(delta: float) -> void:
 	if state.rival_theft.is_empty() or state.rival_theft.done: return
@@ -2262,7 +2263,7 @@ func advance_rival_theft(delta: float) -> void:
 		return
 	state.ball_rolled=true
 	theft.done=theft.age>=theft.approach+RIVAL_THEFT_SECONDS
-	state.message="The gray beetle stole the dung. Z: undo, R: restart."
+	state.message="The gray beetle stole the dung."
 
 func queue_rival_theft(sprites: Array[Dictionary]) -> void:
 	if state.rival_theft.is_empty(): return
@@ -2284,6 +2285,9 @@ func queue_rival_theft(sprites: Array[Dictionary]) -> void:
 	var beetle := iso(Vector2(state.ball)+Vector2(facing)*0.65,1)+direction*effort*grid_scale()
 	sprites.append({"y":beetle.y,"draw":draw_beetle_sprite.bind(beetle,facing,true,true,progress*3.0,1.0,not theft.done)})
 	sprites.append({"y":ball.y,"draw":draw_dung.bind(ball,1.0,state.ball_spin+signf(direction.x)*progress*TAU,1.0,1.0,progress>0.0 and progress<1.0)})
+
+func defeat_in_progress() -> bool:
+	return state.rival_failed or state.water_fall_cell!=GameState.ABSENT or state.resin_trap_age>=0.0 or state.fertilizer_burned or (not state.mushrooms.is_empty() and not inside(state.ball)) or ("pupa" in level.goal_requirements and state.fallen_leaves.has(state.caterpillar))
 
 func defeat_ready() -> bool:
 	if state.rival_failed: return state.rival_theft.get("done",false)
@@ -2643,7 +2647,7 @@ func move_actor(delta: Vector2i) -> void:
 			start_water_fall(next)
 		elif has_resin(next):
 			state.resin_trap_age=0.0
-			state.message="Trapped in amber. Undo or restart."
+			state.message="Trapped in amber."
 	else:
 		if level.sliding_roots and state.worm_cells.size()==2:
 			apply_two_cell_worm(delta)
@@ -2790,7 +2794,7 @@ func advance_ball_push(delta: float) -> void:
 	if state.ball in level.mycelium_tiles:
 		state.mushrooms.append(state.ball)
 		state.ball=GameState.ABSENT
-		state.message="The mycelium turned the dung into a mushroom. Z: undo."
+		state.message="The mycelium turned the dung into a mushroom."
 	elif state.ball==level.target:
 		start_dung_delivery()
 
@@ -2799,13 +2803,13 @@ func start_dung_delivery() -> void:
 	state.fertilizer_burned=state.fertilizer_burned or not plant_ready_for_fertilizer()
 	state.ball=GameState.ABSENT
 	state.dung_delivery_age=0.0
-	state.message="Fertilizer came too early. The plant died. Z: undo, R: restart." if state.fertilizer_burned else "The dung rolls onto the plant and breaks apart."
+	state.message="Fertilizer came too early. The plant died." if state.fertilizer_burned else "The dung rolls onto the plant and breaks apart."
 
 func deposit_dung() -> void:
 	state.fertilized=not state.fertilizer_burned
 	state.ball=GameState.ABSENT
 	state.dung_delivery_age=-1.0
-	state.message="The plant died. Z: undo, R: restart." if state.fertilizer_burned else "Dung delivered. The soil in the pit is now fertile."
+	state.message="The plant died." if state.fertilizer_burned else "Dung delivered. The soil in the pit is now fertile."
 
 func finish_step() -> void:
 	state.moves+=1
@@ -2848,6 +2852,9 @@ func recompute() -> void:
 func reset_garden() -> void:
 	load_level(loaded_definition)
 
+func settlement_controls_locked() -> bool:
+	return state.dung_delivery_age>=0.0 or state.goal_reached or ending_time>=0 or level_complete
+
 func in_final_epilogue() -> bool:
 	return level_complete and final_music_finished
 
@@ -2861,13 +2868,9 @@ func _input(event: InputEvent) -> void:
 		home_requested.emit()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if defeat_hold_left>0.0 or (defeat_dialog and defeat_dialog.visible):
-		if event is InputEventKey and event.pressed and not event.echo:
-			match event.keycode:
-				KEY_ESCAPE:
-					if defeat_dialog.visible: return_from_defeat()
-				KEY_R: reset_garden()
-				KEY_Z: undo_move()
+	if defeat_hold_left>0.0 or defeat_dialog.visible or defeat_in_progress():
+		if defeat_dialog.visible and event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
+			return_from_defeat()
 		get_viewport().set_input_as_handled()
 		return
 	if handle_level_navigation(event): return
@@ -2876,10 +2879,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			chapter_visible=false
 		queue_redraw()
 		return
-	if ending_time>=0:
-		if event is InputEventKey and event.pressed and not event.echo:
-			if event.keycode==KEY_Z: undo_move()
-			elif event.keycode==KEY_R: reset_garden()
+	if settlement_controls_locked():
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion:
 		exchange_hover_position=event.position

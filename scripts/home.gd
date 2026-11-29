@@ -28,6 +28,7 @@ var pause_title := Label.new()
 var pause_box := VBoxContainer.new()
 var paused_settings := false
 var play_button: Button
+var restart_button: Button
 var resume_button: Button
 var quit_button: Button
 @onready var quit_dialog: Control = $QuitDialog
@@ -88,12 +89,12 @@ func build_pages() -> void:
 	pause_title.add_theme_font_size_override("font_size",24)
 	pause_box.add_child(pause_title)
 	resume_button=action(pause_box,"RESUME",resume_world)
-	action(pause_box,"RESTART",func(): resume_world(); active_world.reset_garden())
+	restart_button=action(pause_box,"RESTART",func(): resume_world(); active_world.reset_garden())
 	action(pause_box,"SETTINGS",pause_settings)
 	leave_button=action(pause_box,"Exit to Main Menu",confirm_leave)
 	pause_layer.add_child(leave_dialog)
-	leave_dialog.get_node("Card/Title").text="Leave this level?"
-	leave_dialog.get_node("Card/Title").add_theme_font_size_override("font_size",36)
+	leave_dialog.get_node("%Title").text="Leave this level?"
+	leave_dialog.get_node("%Title").add_theme_font_size_override("font_size",36)
 	leave_dialog.get_node("%Back").text="Cancel"
 	leave_dialog.get_node("%Retry").text="Leave"
 	leave_dialog.get_node("%Back").pressed.connect(cancel_leave)
@@ -129,7 +130,9 @@ func cancel_quit() -> void:
 func show_page(next: String) -> void:
 	var previous := page
 	page=next
-	$Menu/Title.position.y = 245 if page=="main" else 203
+	$Menu/Title.position.y = 182 if page=="main" else 203
+	$Menu/Title.size.y = 120 if page=="main" else 64
+	$Menu/Title.add_theme_font_size_override("normal_font_size",82 if page=="main" else 42)
 	main_buttons.visible=page=="main"
 	$Menu/Title.visible=page not in ["help","about"]
 	$Menu/Help.visible=page=="help"
@@ -155,6 +158,7 @@ func focus_page() -> void:
 		"help","about": back_button.grab_focus()
 
 func pause_world() -> void:
+	restart_button.disabled=active_world.settlement_controls_locked()
 	pause_title.text=active_world.level.display_title()
 	active_world.process_mode=Node.PROCESS_MODE_DISABLED
 	pause_layer.show()
@@ -214,11 +218,13 @@ func _ready() -> void:
 		var button := Button.new()
 		button.text = definition.display_title()
 		button.disabled=level_buttons.get_child_count()>last_unlocked_index
+		button.add_theme_color_override("font_disabled_color",Color.TRANSPARENT)
 		button.set_meta("chapter",int(definition.title.get_slice(".",0)))
 		button.custom_minimum_size.y = SELECT_ROW_HEIGHT
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.pressed.connect(open_level.bind(definition, button))
 		level_buttons.add_child(button)
+		button.add_theme_stylebox_override("disabled",button.get_theme_stylebox("normal"))
 	build_pages()
 	select_chapter(1)
 	show_page("main")

@@ -186,14 +186,14 @@ text = "↑ / ↓  SELECT     ENTER  PLAY"
 
 [node name="QuitDialog" parent="." instance=ExtResource("dialog")]
 
-[node name="Title" parent="QuitDialog/Card" index="0"]
+[node name="Title" parent="QuitDialog/Center/Card/Rows" index="0"]
 theme_override_font_sizes/font_size = 36
 text = "Quit the game?"
 
-[node name="Back" parent="QuitDialog/Card" index="1"]
+[node name="Back" parent="QuitDialog/Center/Card/Rows/Actions" index="0"]
 text = "Cancel"
 
-[node name="Retry" parent="QuitDialog/Card" index="2"]
+[node name="Retry" parent="QuitDialog/Center/Card/Rows/Actions" index="1"]
 text = "Quit"
 
 [editable path="QuitDialog"]

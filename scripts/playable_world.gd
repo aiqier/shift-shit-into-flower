@@ -49,6 +49,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			update_entry()
 		get_viewport().set_input_as_handled()
 		return
+	if gameplay_shortcuts_visible() and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if UNDO_HINT.has_point(event.position):
+			undo_move()
+		elif RESTART_HINT.has_point(event.position):
+			reset_garden()
+		else:
+			super(event)
+			return
+		get_viewport().set_input_as_handled()
+		return
 	var was_reading := chapter_visible
 	super(event)
 	if was_reading and not chapter_visible:
@@ -106,6 +116,28 @@ func coordinate_pixel() -> int:
 
 func shortcut_destination() -> String:
 	return ["Sky","Ground","Underground","Underground B2","Underground B3"][next_layer()]
+
+const UNDO_HINT := Rect2(122,16,84,34)
+const RESTART_HINT := Rect2(220,16,120,34)
+
+func gameplay_shortcuts_visible() -> bool:
+	return not chapter_visible and entry_age>=ENTRY_DURATION and not settlement_controls_locked() and defeat_hold_left<=0 and not defeat_dialog.visible and not defeat_in_progress()
+
+func draw_hud() -> void:
+	super()
+	if gameplay_shortcuts_visible():
+		draw_action_hint(UNDO_HINT,"Z","Undo")
+		draw_action_hint(RESTART_HINT,"R","Restart")
+
+func draw_action_hint(row: Rect2, key: String, caption: String) -> void:
+	var ink := guide_ink()
+	var center := Vector2(row.position.x+12,row.get_center().y)
+	draw_rect(Rect2(center-Vector2(12,12),Vector2(24,24)),ink,false,1)
+	draw_glyph(key,center,2,ink)
+	center.x+=25
+	for letter in caption:
+		draw_glyph(letter,center,2,ink)
+		center.x+=12
 
 func layer_shortcut_rect() -> Rect2:
 	var unit := coordinate_pixel() * view_zoom
