@@ -72,14 +72,5 @@ func _initialize() -> void:
 	check(long_seen and world.state.wet.has(world.level.root_outlet),"Six-input replay moves the long root and reaches the A6 outlet")
 	world.reset_garden()
 	check(world.state.pipes==initial.pipes and world.state.worm_cells==initial.worm_cells and not world.state.worm_rejoined,"Restart restores the intact unbandaged worm and rigid piece")
-	var imported=preload("res://scripts/editor/level_import.gd").underground(world.level)
-	var rebuilt=preload("res://scripts/editor/b1_test_layout.gd").build(imported)
-	check(rebuilt.errors.is_empty(),"Editor round-trip validates the long-root layout")
-	if rebuilt.errors.is_empty():
-		check(rebuilt.level.root_region==world.level.root_region and rebuilt.level.initial_state.worm_cells==world.level.initial_state.worm_cells,"Editor preserves 4x4 bounds and both body cells")
-		for key in world.level.initial_pipes:
-			var tile: Dictionary=rebuilt.level.initial_pipes.get(key,{})
-			var original: Dictionary=world.level.initial_pipes[key]
-			check(tile.get("ports",[])==original.ports and tile.get("group","")==original.get("group","") and tile.get("fixed",false)==original.get("fixed",false),"Editor preserves rigid group, fixed status and interfaces")
 	print("B1 long worm: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)

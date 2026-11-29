@@ -26,6 +26,7 @@ const GOAL_CONDITIONS := ["bloom","pupa"]
 @export var watch_cells: Array[Vector2i] = []
 ## Extra dung rolled away by the first rival before play starts.
 @export var opening_dung := ABSENT
+@export var underground_water_tiles: Array[Vector2i] = []
 @export var surface_water_tiles: Array[Vector2i] = []
 @export var resin_tiles: Array[Vector2i] = []
 @export var mycelium_tiles: Array[Vector2i] = []
@@ -302,3 +303,9 @@ func _root_cell(cell: Variant) -> bool:
 
 func is_gilded_cell(cell: Vector2i) -> bool:
 	return gilded_border and cell in obstacles and (cell.x in [0,BOARD_SIZE-1] or cell.y in [0,BOARD_SIZE-1])
+
+func display_title() -> String:
+	var parts := title.split(" / ",true,1)
+	if parts.size() == 2 and title.get_slice(" ",0).get_slice(".",0).is_valid_int():
+		return title.get_slice(" ",0) + "  " + parts[1]
+	return title

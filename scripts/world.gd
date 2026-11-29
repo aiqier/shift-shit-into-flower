@@ -1,6 +1,8 @@
 extends Node2D
 ## Shared board view and controls. Level resources own layouts; GameState owns simulation data.
+signal pause_requested
 signal home_requested
+signal level_cleared(index: int)
 
 const HEAD := preload("res://art/sky_components/caterpillar_head_se_sheet.png")
 const LIGHT_BODY := preload("res://art/sky_components/caterpillar_body_light_sheet.png")
@@ -29,8 +31,7 @@ const LEVELS = [
 	preload("res://levels/shift_life_together.tres"),
 ]
 const DEMO = preload("res://levels/demo.tres")
-const HOME_BUTTON := Rect2(718,10,68,27)
-const DEMO_BUTTON := Rect2(794,10,72,27)
+const HOME_BUTTON := Rect2(22,16,84,34)
 @export var level: LevelDefinition = FIRST_LEVEL
 @export var show_play_hud_bands := true
 @export var fullscreen_view_fade := false
@@ -48,16 +49,17 @@ const B1 := preload("res://scripts/b1_sprites.gd")
 const SIZE := 8
 const RIVAL_THEFT_SECONDS := 1.35
 const TILE := Vector2(36,18)
-const PLAY_VIEW_ZOOM := 1.2
-const BOARD_SHIFT := Vector2(54,0)
-const PLAY_VIEW_OFFSET := Vector2(480,400)*(1.0-PLAY_VIEW_ZOOM)+Vector2(0,40)+BOARD_SHIFT
+const PLAY_VIEW_ZOOM := 1.45
 const LAYER_DEPTHS := [0.0,84.0,116.0,148.0,180.0]
 const SOIL_THICKNESS := 32.0
 const DIRECTIONS := [Vector2i(-1,0),Vector2i(0,-1),Vector2i(0,1),Vector2i(1,0)]
 const KEYS := ["A","W","S","D"]
-const NAMES := ["T","F","B1","B2","B3"]
+const NAMES := ["T","F","B","B2","B3"]
 # Spring Micro-Ecosystem: base colours; light, shadows and transitions may blend them.
 const PixelSunbeam := preload("res://scripts/pixel_sunbeam.gd")
+const MENU_TEXT := Color("f7f6f2")
+const UI_TEXT := Color("fff1ce")
+const UI_INK := Color("193332")
 const SUN := Color("fff7a5")
 const SPROUT := Color("7ae582")
 const WATER := Color("48cae4")
@@ -109,15 +111,20 @@ var view_origins: Array[Vector2] = []
 var view_scale_from := 1.0
 var view_zoom := PLAY_VIEW_ZOOM
 var view_zoom_from := PLAY_VIEW_ZOOM
-var view_offset := PLAY_VIEW_OFFSET
-var view_offset_from := PLAY_VIEW_OFFSET
+var view_offset := Vector2.ZERO
+var view_offset_from := Vector2.ZERO
 var view_direction := 1.0
 var view_slide_distance := 48.0
 var layer_shift_effect := false
 var view_snapshot: Texture2D
 var ending_time := -1.0
 var level_complete := false
-const CHAPTER_SECONDS := 4.5
+const CHAPTER_BACKGROUNDS := {
+	"SHIFT PLACE": Color("#293d2c"),
+	"SHIFT TRACK": Color("#44332c"),
+	"SHIFT HANDS": Color("#263d40"),
+	"SHIFT LIFE": Color("#34465d"),
+}
 const CHAPTER_LINES := {
 	"SHIFT PLACE": "Don’t let them take what’s yours.",
 	"SHIFT TRACK": "Try another path.",
@@ -132,10 +139,19 @@ const DEPARTURE_PUSH_SECONDS := 0.50
 const DEPARTURE_PAUSE_SECONDS := 0.20
 var departure_steps := 0
 var departure_age := -1.0
-var chapter_time := 0.0
+var chapter_visible := false
+var chapter_elapsed := 0.0
+var play_seconds := 0.0
 var completion_age := 0.0
+const EPILOGUE_SILENCE_SECONDS := 2.5
+var final_music_finished := false
 var epilogue_age := 0.0
-var epilogue_texture: Texture2D
+const EPILOGUE_CAPTION_START := 4.2
+const EPILOGUE_CAPTION_DONE := 5.4
+const EPILOGUE_FLASH_START := 3.10
+var thunder_sound := AudioStreamPlayer.new()
+const EPILOGUE_ROOM := preload("res://assets/ending/bedroom.png")
+const EPILOGUE_LIGHT := preload("res://assets/ending/door_light.png")
 var guide_direction := Vector2i.ZERO
 var guide_flash_at := 0.0
 var visual_clock := 0.0
@@ -170,12 +186,16 @@ const DUNG_ABSORB_AT := 0.38
 const DUNG_DELIVERY_SECONDS := 1.40
 const AMBER_SET_SECONDS := 0.55
 const CANOPY_STEP_SECONDS := 0.62
+const CHAPTER_READING_FONT := preload("res://assets/ui/fonts/chapter_reading.tres")
 const HEADING_FONT := preload("res://assets/ui/fonts/heading.tres")
-var font: Font = preload("res://assets/ui/fonts/reading.tres")
+var font: Font = HEADING_FONT
 
+const DEFEAT_HOLD_SECONDS := 2.0
+var defeat_hold_left := 0.0
 var defeat_dialog: Control
 var brick_slide_sound: AudioStreamPlayer
 var leaf_chew_sound: AudioStreamPlayer
+var beetle_step_sound: AudioStreamPlayer
 var push_sound: AudioStreamPlayer
 const PUPATION_SOUND := preload("res://assets/audio/evolution_chime.wav")
 const EMERGENCE_SOUND := preload("res://assets/audio/thin_shell_break.wav")
@@ -191,29 +211,45 @@ func _ready() -> void:
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 	overlay.add_child(defeat_dialog)
+	if pause_requested.has_connections() and level!=DEMO:
+		defeat_dialog.get_node("%Back").text="Level Select"
 	defeat_dialog.get_node("%Back").pressed.connect(return_from_defeat)
 	defeat_dialog.get_node("%Retry").pressed.connect(reset_garden)
+	thunder_sound.stream=preload("res://assets/audio/epilogue_thunder.wav")
+	thunder_sound.bus=&"Effects"
+	add_child(thunder_sound)
+	beetle_step_sound=AudioStreamPlayer.new()
+	beetle_step_sound.stream=preload("res://assets/audio/beetle_soil_step.wav")
+	beetle_step_sound.bus=&"Effects"
+	add_child(beetle_step_sound)
 	push_sound=AudioStreamPlayer.new()
 	push_sound.stream=preload("res://assets/audio/dung_ball_push.wav")
+	push_sound.bus=&"Effects"
 	add_child(push_sound)
 	brick_slide_sound=AudioStreamPlayer.new()
 	brick_slide_sound.stream=preload("res://assets/audio/brick_slide.wav")
+	brick_slide_sound.bus=&"Effects"
 	add_child(brick_slide_sound)
 	leaf_chew_sound=AudioStreamPlayer.new()
 	leaf_chew_sound.stream=preload("res://assets/audio/caterpillar_leaf_chew.wav")
+	leaf_chew_sound.bus=&"Effects"
 	add_child(leaf_chew_sound)
 	ant_march_sound=AudioStreamPlayer.new()
 	ant_march_sound.stream=preload("res://assets/audio/ant_march.wav")
 	ant_march_sound.volume_db=-7.0
+	ant_march_sound.bus=&"Effects"
 	add_child(ant_march_sound)
+	butterfly_sound.bus=&"Effects"
 	add_child(butterfly_sound)
 	sniff_sound=AudioStreamPlayer.new()
 	sniff_sound.stream=preload("res://assets/audio/flower_sniff.wav")
+	sniff_sound.bus=&"Effects"
 	add_child(sniff_sound)
 	clear_music=AudioStreamPlayer.new()
 	clear_music.stream=preload("res://assets/audio/level_clear_ostinato_D_three_phrases.wav")
+	clear_music.bus=&"Music"
 	add_child(clear_music)
-	clear_music.finished.connect(sync_level_music)
+	clear_music.finished.connect(on_clear_music_finished)
 	RenderingServer.set_default_clear_color(FOREST_DEEP)
 	load_level(level)
 
@@ -230,16 +266,20 @@ func load_level(definition: Resource) -> bool:
 	loaded_definition=definition.duplicate(true) as LevelDefinition
 	level=loaded_definition.duplicate(true) as LevelDefinition
 	state=GameState.from_level(level) as GameState
+	defeat_hold_left=0.0
 	if defeat_dialog: defeat_dialog.hide()
 	butterfly_sound.stop()
 	if sniff_sound: sniff_sound.stop()
+	final_music_finished=false
 	if clear_music: clear_music.stop()
+	if beetle_step_sound: beetle_step_sound.stop()
 	if push_sound: push_sound.stop()
 	if brick_slide_sound: brick_slide_sound.stop()
 	if leaf_chew_sound: leaf_chew_sound.stop()
 	if ant_march_sound: ant_march_sound.stop()
 	sync_level_music()
 	history.clear()
+	play_seconds=0.0
 	slide_cells.clear()
 	root_slide_origins.clear()
 	worm_seam_at=-1.0
@@ -249,8 +289,10 @@ func load_level(definition: Resource) -> bool:
 	ending_time=-1.0
 	level_complete=false
 	completion_age=0.0
+	thunder_sound.stop()
 	epilogue_age=0.0
-	chapter_time=CHAPTER_SECONDS if chapter_title(level)!=previous_chapter and level_index()>=0 else 0.0
+	chapter_visible=chapter_title(level)!=previous_chapter and level_index()>=0
+	chapter_elapsed=0.0
 	guide_direction=Vector2i.ZERO
 	visual_clock=0.0
 	last_step_at=-1.0
@@ -261,8 +303,8 @@ func load_level(definition: Resource) -> bool:
 	view_scale_from=1.0
 	view_zoom=PLAY_VIEW_ZOOM
 	view_zoom_from=PLAY_VIEW_ZOOM
-	view_offset=PLAY_VIEW_OFFSET
-	view_offset_from=PLAY_VIEW_OFFSET
+	view_offset=play_view_offset()
+	view_offset_from=view_offset
 	view_direction=1.0
 	view_slide_distance=48.0
 	layer_shift_effect=false
@@ -279,9 +321,16 @@ func load_level(definition: Resource) -> bool:
 	queue_redraw()
 	return true
 
+func on_clear_music_finished() -> void:
+	final_music_finished = level.id=="shift_life_together"
+	sync_level_music()
+
 func sync_level_music() -> void:
 	var music := get_node_or_null("LevelMusic") as AudioStreamPlayer
 	if music == null or not music.is_inside_tree(): return
+	if final_music_finished:
+		music.stop()
+		return
 	music.stream_paused = state.layer >= 2 or (clear_music != null and clear_music.playing)
 	if not music.stream_paused and not music.playing:
 		music.play()
@@ -310,12 +359,20 @@ func next_layer() -> int:
 
 func _process(delta: float) -> void:
 	if defeat_dialog.visible: return
+	if defeat_hold_left>0.0:
+		defeat_hold_left=maxf(0.0,defeat_hold_left-delta)
+		if defeat_hold_left==0.0:
+			defeat_dialog.show()
+			defeat_dialog.get_node("%Retry").grab_focus()
+		return
 	ants_marched_this_frame=false
+	if not chapter_visible and ending_time<0:
+		play_seconds+=delta
 	advance_world(delta)
 	if defeat_ready():
 		cancel_surface_walk()
-		defeat_dialog.show()
-		defeat_dialog.get_node("%Retry").grab_focus()
+		defeat_hold_left=DEFEAT_HOLD_SECONDS
+		queue_redraw()
 		ants_marched_this_frame=false
 	var march_audible := ants_marched_this_frame and state.layer >= 1
 	if march_audible and not ant_march_sound.playing:
@@ -324,11 +381,16 @@ func _process(delta: float) -> void:
 		ant_march_sound.stop()
 
 func advance_world(delta: float) -> void:
-	if level_complete and level.id=="shift_life_together":
-		epilogue_age+=delta
-		if epilogue_texture==null: epilogue_texture=load("res://assets/ending/farewell.png")
-	var gameplay_delta := maxf(0.0,delta-chapter_time)
-	chapter_time=maxf(0.0,chapter_time-delta)
+	if chapter_visible:
+		chapter_elapsed+=delta
+		queue_redraw()
+		return
+	if level_complete and final_music_finished:
+		completion_age+=delta
+		var previous := epilogue_age
+		epilogue_age=maxf(0.0,completion_age-EPILOGUE_SILENCE_SECONDS)
+		if previous<EPILOGUE_FLASH_START and epilogue_age>=EPILOGUE_FLASH_START:
+			thunder_sound.play()
 	if level_complete and level_index()>=0 and level_index()<LEVELS.size()-1:
 		completion_age+=delta
 		var cue_remaining := clear_music.stream.get_length()-(ending_time-settlement_cue_time())
@@ -354,14 +416,14 @@ func advance_world(delta: float) -> void:
 	advance_view(delta)
 	if actions_locked() or ending_time>=0 or state.layer!=1: cancel_surface_walk()
 	if departure_age >= 0.0:
-		departure_age += gameplay_delta
+		departure_age += delta
 		if departure_travel() >= departure_steps:
 			state.rivals.remove_at(0)
 			departure_age = -1.0
 		queue_redraw()
 		return
 	if state.rival_failed or not state.rival_theft.is_empty():
-		advance_rival_theft(gameplay_delta)
+		advance_rival_theft(delta)
 		queue_redraw()
 		return
 	if state.water_fall_cell!=GameState.ABSENT:
@@ -398,7 +460,7 @@ func advance_world(delta: float) -> void:
 	if state.water_fall_cell!=GameState.ABSENT:
 		queue_redraw()
 		return
-	if chapter_time<=0.0 and not ground_motion_active(): advance_rivals()
+	if not ground_motion_active(): advance_rivals()
 	if state.rival_failed or not state.rival_theft.is_empty():
 		queue_redraw()
 		return
@@ -438,6 +500,8 @@ func advance_ending(delta: float) -> void:
 		clear_music.play()
 		sync_level_music()
 	level_complete=ending_time>=finish
+	if level_complete and previous<finish:
+		level_cleared.emit(level_index())
 
 func flower_progress() -> float:
 	if not state.bloomed or ending_time<0: return 0.0
@@ -604,6 +668,13 @@ func target_origin(n: int) -> Vector2:
 	if state.layer>=1 and level.has_mechanic("canopy"): anchor_y=294.0
 	return Vector2(480,anchor_y+LAYER_DEPTHS[n]-LAYER_DEPTHS[state.layer])
 
+func play_view_offset() -> Vector2:
+	var deepest: int = level.active_layers.max()
+	var top := target_origin(state.layer) - Vector2(0,TILE.y)
+	var bottom := target_origin(deepest) + Vector2(0,(2*SIZE-1)*TILE.y)
+	if deepest > 0: bottom.y += SOIL_THICKNESS
+	return (get_viewport_rect().size * 0.5 - (top + bottom) * 0.5 * PLAY_VIEW_ZOOM).round()
+
 func origin(n: int) -> Vector2:
 	if view_progress<1 and view_origins.size()==5:
 		return view_origins[n].lerp(target_origin(n),smoothstep(0.0,1.0,view_progress))
@@ -646,7 +717,7 @@ func advance_view(delta: float) -> void:
 	view_progress=minf(view_progress+delta/view_duration,1.0)
 	var t := smoothstep(0.0,1.0,view_progress)
 	var zoom_target := 1.0 if overview else PLAY_VIEW_ZOOM
-	var offset_target := BOARD_SHIFT if overview else PLAY_VIEW_OFFSET
+	var offset_target := Vector2.ZERO if overview else play_view_offset()
 	if ending_time>=0:
 		zoom_target=1.8
 		var cell := state.caterpillar if state.layer==0 else level.target
@@ -697,7 +768,38 @@ func inside(c: Vector2i) -> bool:
 func poly(points: Array, color: Color) -> void:
 	draw_colored_polygon(PackedVector2Array(points),color)
 
-func label_at(p: Vector2, value: String, size: int=14, color: Color=CREAM, typeface: Font= null) -> void:
+# Five-column bitmap glyphs shared by the board axes and movement guides.
+const GLYPHS := {
+	"O":[14,17,17,17,17,17,14], "R":[30,17,17,30,20,18,17],
+	"U":[17,17,17,17,17,17,14], "h":[16,16,22,25,17,17,17],
+	"i":[4,0,12,4,4,4,14], "f":[6,8,8,28,8,8,8],
+	"t":[8,8,28,8,8,9,6], "k":[16,16,18,20,24,20,18],
+	"y":[0,0,17,17,15,1,14], "r":[0,0,22,25,16,16,16],
+	"o":[0,0,14,17,17,17,14], "u":[0,0,17,17,17,19,13],
+	"n":[0,0,22,25,17,17,17], "d":[1,1,13,19,17,17,15],
+	"e":[0,0,14,17,31,16,14], "g":[0,0,15,17,15,1,14],
+	" ":[0,0,0,0,0,0,0],
+	"T":[31,4,4,4,4,4,4],
+	"A":[14,17,17,31,17,17,17], "B":[30,17,17,30,17,17,30],
+	"C":[14,17,16,16,16,17,14], "D":[30,17,17,17,17,17,30],
+	"E":[31,16,16,30,16,16,31], "F":[31,16,16,30,16,16,16],
+	"G":[14,17,16,23,17,17,15], "H":[17,17,17,31,17,17,17],
+	"1":[4,12,4,4,4,4,14], "2":[14,17,1,2,4,8,31],
+	"3":[30,1,1,14,1,1,30], "4":[2,6,10,18,31,2,2],
+	"5":[31,16,16,30,1,1,30], "6":[14,16,16,30,17,17,14],
+	"7":[31,1,2,4,8,8,8], "8":[14,17,17,14,17,17,14],
+	"S":[15,16,16,14,1,1,30], "W":[17,17,17,21,21,27,17],
+}
+
+func draw_glyph(letter: String, center: Vector2, pixel: int, ink: Color) -> void:
+	var rows: Array = GLYPHS[letter]
+	var origin := (center - Vector2(5,7) * pixel * 0.5).round()
+	for y in rows.size():
+		for x in 5:
+			if int(rows[y]) & (16 >> x):
+				draw_rect(Rect2(origin + Vector2(x,y)*pixel,Vector2.ONE*pixel),ink)
+
+func label_at(p: Vector2, value: String, size: int=14, color: Color=UI_TEXT, typeface: Font= null) -> void:
 	draw_string(typeface if typeface else font,p,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func diamond(p: Vector2, color: Color, outline: Color) -> void:
@@ -739,8 +841,8 @@ func _draw() -> void:
 	if ending_time>=0: draw_ending_hud()
 	else: draw_hud()
 	if fullscreen_view_fade: draw_view_transition()
-	if chapter_time>0: draw_chapter_title()
-	if epilogue_age>0 and epilogue_texture!=null: draw_epilogue()
+	if chapter_visible: draw_chapter_title()
+	if epilogue_age>0: draw_epilogue()
 
 func draw_map_coordinates(n: int) -> void:
 	var s := grid_scale()
@@ -749,44 +851,45 @@ func draw_map_coordinates(n: int) -> void:
 		draw_string(font,iso(Vector2(i,0),n)+Vector2(17,-22)*s,str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,axis_font_size,SUN)
 		draw_string(font,iso(Vector2(0,i),n)+Vector2(-31,-20)*s,String.chr(65+i),HORIZONTAL_ALIGNMENT_LEFT,-1,axis_font_size,SUN)
 
+func epilogue_return_ready() -> bool:
+	return epilogue_age>=EPILOGUE_CAPTION_DONE+0.4 and not thunder_sound.playing
+
+func epilogue_return_rect() -> Rect2:
+	var size := get_viewport_rect().size
+	return Rect2(roundf((size.x-200)/2),size.y-64,200,44)
+
 func draw_epilogue() -> void:
-	var opacity := smoothstep(0.0,1.8,epilogue_age)
-	draw_rect(Rect2(0,0,960,820),Color(Color("24231c"),opacity))
-	var image_size := epilogue_texture.get_size()
-	var fit := minf(960.0/image_size.x,820.0/image_size.y)
-	var zoom := lerpf(1.0,1.035,clampf(epilogue_age/18.0,0.0,1.0))
-	var size := image_size*fit*zoom
-	var at := (Vector2(960,820)-size)*0.5
-	draw_texture_rect(epilogue_texture,Rect2(at,size),false,Color(1,1,1,opacity))
-	var flight := smoothstep(0.0,1.0,clampf((epilogue_age-2.0)/12.0,0.0,1.0))
-	var butterfly := (at+size*Vector2(0.20,0.79)).bezier_interpolate(at+size*Vector2(0.23,0.49),at+size*Vector2(0.70,0.50),at+size*Vector2(0.58,0.32),flight)
-	butterfly+=Vector2(sin(epilogue_age*2.3)*4,sin(epilogue_age*1.7)*3)*(1.0-flight)
-	var flutter := 0.24+0.76*absf(sin(epilogue_age*8.0))
-	var wing_size := lerpf(10.0,2.0,flight)
-	var wing_alpha := opacity*(1.0-smoothstep(0.88,1.0,flight))
-	for side in [-1,1]:
-		var wing := PackedVector2Array([butterfly,butterfly+Vector2(side*wing_size*flutter,-wing_size),butterfly+Vector2(side*wing_size*1.25*flutter,2),butterfly+Vector2(side*wing_size*0.55*flutter,wing_size*0.7)])
-		draw_colored_polygon(wing,Color(Color("bc8547"),wing_alpha))
-		wing.append(wing[0])
-		draw_polyline(wing,Color(Color("312b20"),wing_alpha),1,true)
-	draw_line(butterfly-Vector2(0,wing_size*0.5),butterfly+Vector2(0,wing_size*0.6),Color(Color("312b20"),wing_alpha),1.5,true)
-	if epilogue_age>4:
-		label_at(Vector2(30,799),"ESC  HOME     R  RESTART     Z  UNDO",12,Color(Color("d8c99e"),opacity*0.7))
+	var page := get_viewport_rect()
+	var opacity := smoothstep(0.0,1.5,epilogue_age)
+	draw_texture_rect(EPILOGUE_ROOM,page,false,Color(1,1,1,opacity))
+	# The doorway, floor and lit bedding share one mask, cut around both silhouettes.
+	var flash := smoothstep(EPILOGUE_FLASH_START,3.17,epilogue_age) * (1.0-smoothstep(3.17,3.55,epilogue_age))
+	if flash > 0:
+		draw_texture_rect(EPILOGUE_LIGHT,page,false,Color(1,1,1,flash))
+	var caption := smoothstep(EPILOGUE_CAPTION_START,EPILOGUE_CAPTION_DONE,epilogue_age)
+	if caption > 0:
+		draw_string(CHAPTER_READING_FONT,(page.size*Vector2(0.085,0.52)).round(),"tobe continue",HORIZONTAL_ALIGNMENT_LEFT,-1,30,Color(UI_TEXT,caption))
+	if epilogue_return_ready():
+		var prompt := epilogue_return_rect()
+		draw_string(CHAPTER_READING_FONT,prompt.position+Vector2(0,28),"Return to Main Menu",HORIZONTAL_ALIGNMENT_CENTER,prompt.size.x,18,Color(UI_TEXT,caption))
 
 func draw_chapter_title() -> void:
-	var elapsed := CHAPTER_SECONDS-chapter_time
-	var opacity := minf(smoothstep(0.0,0.3,elapsed),smoothstep(0.0,0.45,chapter_time))
-	draw_rect(Rect2(0,0,960,820),Color(FOREST_DEEP,opacity))
+	var elapsed := chapter_elapsed
+	var opacity := smoothstep(0.0,0.3,elapsed)
 	var chapter := chapter_title(level)
+	draw_rect(get_viewport_rect(),Color(CHAPTER_BACKGROUNDS[chapter],opacity))
 	var number := level.title.get_slice(".",0)
-	var heading := "CHAPTER "+number
+	var page := get_viewport_rect().size
+	var margin := roundf(page.x * 0.12)
+	var column_width := page.x - 2 * margin
+	var title_baseline := roundf(page.y * 0.5)
 	var tint := Color(SUN,opacity)
-	draw_string(font,Vector2(0,304),heading,HORIZONTAL_ALIGNMENT_CENTER,960,20,Color(LEAF,opacity))
-	draw_string(HEADING_FONT,Vector2(0,374),chapter,HORIZONTAL_ALIGNMENT_CENTER,960,54,tint)
-	draw_line(Vector2(410,400),Vector2(550,400),Color(BRANCH,opacity),2)
+	var label_color := Color(MENU_TEXT,opacity)
+	draw_string(HEADING_FONT,Vector2(margin,title_baseline-95),"Chapter "+number,HORIZONTAL_ALIGNMENT_LEFT,-1,24,label_color)
+	draw_string(HEADING_FONT,Vector2(margin,title_baseline),chapter,HORIZONTAL_ALIGNMENT_LEFT,-1,92,tint)
 	var line_opacity := opacity*smoothstep(0.25,0.7,elapsed)
-	draw_string(font,Vector2(0,450),CHAPTER_LINES[chapter],HORIZONTAL_ALIGNMENT_CENTER,960,28,Color(SUN,line_opacity))
-	draw_string(font,Vector2(0,520),"ENTER / CLICK TO CONTINUE",HORIZONTAL_ALIGNMENT_CENTER,960,18,Color(LEAF,opacity))
+	draw_string(CHAPTER_READING_FONT,Vector2(margin,title_baseline+57),CHAPTER_LINES[chapter],HORIZONTAL_ALIGNMENT_LEFT,-1,30,Color(tint,line_opacity))
+	draw_string(HEADING_FONT,Vector2(margin,page.y-58),"Enter / click to continue",HORIZONTAL_ALIGNMENT_RIGHT,column_width,20,label_color)
 
 func draw_sky_backdrop() -> void:
 	var width := get_viewport_rect().size.x
@@ -795,7 +898,10 @@ func draw_sky_backdrop() -> void:
 
 func draw_board(n: int, active: bool) -> void:
 	if n==0:
-		if active: draw_canopy_board()
+		if active:
+			draw_canopy_board()
+			var sky_edge := iso(Vector2(SIZE-1,0),n)+Vector2(TILE.x*grid_scale(),0)
+			draw_board_layer_label(sky_edge,n,true)
 		return
 	var top := iso(Vector2.ZERO,n)+Vector2(0,-TILE.y*grid_scale())
 	var left := iso(Vector2(0,7),n)-Vector2(TILE.x*grid_scale(),0)
@@ -849,7 +955,7 @@ func draw_board(n: int, active: bool) -> void:
 	draw_board_layer_label(right,n,active)
 
 func draw_board_layer_label(right: Vector2, n: int, active: bool) -> void:
-	label_at(right+Vector2(12,5),NAMES[n],12,BRANCH if active else FOREST)
+	label_at(right+Vector2(12,5),NAMES[n],12,SUN if active else UI_TEXT)
 
 func canopy_step_progress() -> float:
 	return clampf(float(state.caterpillar_run.get("elapsed",0.0))/CANOPY_STEP_SECONDS,0.0,1.0)
@@ -994,14 +1100,21 @@ func draw_branch_segment(base: Vector2, tip: Vector2, opacity := 1.0) -> void:
 
 func draw_canopy_fork(fork: Vector2, leaf: Vector2, connected: bool, s: float) -> void:
 	const FORK := preload("res://art/sky_components/canopy_edge_fork.png")
-	var end := leaf if connected else fork.lerp(leaf,0.62)
+	# Leave a visible neck between the leaf edge and the thicker fork.
+	var outward := (fork-leaf).normalized()
+	fork+=outward*20.0*s
+	var end := leaf if connected else fork.lerp(leaf,0.40)
 	var count := maxi(1,roundi(fork.distance_to(end)/(Vector2(18,9).length()*s)))
 	for i in range(count):
 		draw_branch_segment(fork.lerp(end,float(i)/count),fork.lerp(end,float(i+1)/count))
 	var size := FORK.get_size()*s
 	var dest := Rect2((fork-size*0.5).round(),size)
-	if leaf.x<fork.x: dest.size.x=-dest.size.x
-	draw_texture_rect(FORK,dest,false,Color(Color.WHITE,canopy_occluder_opacity(dest)))
+	var opacity := canopy_occluder_opacity(dest)
+	# The long arm of the sprite points down-left from its centre.
+	# Mirror it onto the actual diagonal leading back to the leaf.
+	if leaf.x>fork.x: dest.size.x=-dest.size.x
+	if leaf.y<fork.y: dest.size.y=-dest.size.y
+	draw_texture_rect(FORK,dest,false,Color(Color.WHITE,opacity))
 
 func falling_leaf_position(cell: Vector2i, progress: float) -> Vector2:
 	return iso(Vector2(cell),0).lerp(iso(Vector2(cell),1),progress*progress)
@@ -1040,7 +1153,7 @@ func draw_canopy_rock(p: Vector2, s: float) -> void:
 	var rect := Rect2(p-GroundProps.ANCHOR*pixel,GroundProps.ROCK.get_size()*pixel)
 	GroundProps.draw(self,GroundProps.ROCK,p,pixel,canopy_occluder_opacity(rect))
 
-func canopy_text(p: Vector2, value: String, size: int=15, color: Color=CREAM) -> void:
+func canopy_text(p: Vector2, value: String, size: int=15, color: Color=UI_TEXT) -> void:
 	draw_string(font,p,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func draw_canopy_preview() -> void:
@@ -1066,7 +1179,7 @@ func draw_canopy_seed() -> void:
 		if state.layer==0:
 			draw_line(iso(cell,0),start,BRANCH,2*grid_scale())
 			draw_bean(start)
-			canopy_text(start+Vector2(15,-8),"种子",12,BRANCH)
+			canopy_text(start+Vector2(15,-8),"Seed",12,UI_INK if state.layer==0 else UI_TEXT)
 		return
 	var landing := iso(cell,1)
 	draw_bean(start.lerp(landing,state.seed_fall*state.seed_fall))
@@ -1131,31 +1244,28 @@ func draw_ending_butterfly() -> void:
 		draw_butterfly_approach(flower,side,t)
 
 func draw_ending_hud() -> void:
-	draw_rect(Rect2(0,0,960,110),FOREST_DEEP)
-	draw_rect(Rect2(0,720,960,100),FOREST_DEEP)
-	var chapter := "SHIFT TRACK" if level.id.begins_with("shift_track_") else "SHIFT PLACE"
-	if level.id.begins_with("shift_hands_"): chapter="SHIFT HANDS"
-	label_at(Vector2(32,45),"SHIFT LIFE" if level.ending=="butterfly" else chapter,25,BLOOM,HEADING_FONT)
 	draw_level_selector()
-	var caption := "The fertile soil feeds a stem, a bud, then a flower."
-	if level.ending=="bloom" and staged_plant(): caption="The bud opens into a flower."
-	if level.ending=="butterfly":
-		if ending_time>=END_BLOOM_DONE: caption="The flower is fully open. A new life waits above."
-		if ending_time>=END_CANOPY: caption="Above the flower, the chrysalis begins to stir."
-		if ending_time>=END_EMERGE: caption="From a chrysalis, a butterfly unfolds its wings."
-		if ending_time>=END_FLIGHT: caption="It takes flight through the leaves."
-		if ending_time>=END_CUT: caption="Drawn to the flower you helped grow."
-	if level_complete: caption="LEVEL COMPLETE  |  %d moves" % state.moves
-	label_at(Vector2(32,78),caption,16,CREAM)
-	label_at(Vector2(32,757),"From soil to flower. From caterpillar to butterfly." if level.ending=="butterfly" else "A little dung. A little flower.",17,BRANCH)
-	var controls := "Z: undo last move     R: restart this level     PAGE UP / DOWN: levels"
-	if level_complete and level_index()>=0 and level_index()<LEVELS.size()-1: controls="Next level...     ENTER: continue     Z: undo"
-	label_at(Vector2(32,790),controls,12,MUTED)
 
 func draw_sunbeams() -> void:
-	if not level.has_mechanic("canopy") or not ground_receives_light(level.target): return
-	var source_cell := level.target-level.sunlight_offset
-	PixelSunbeam.draw(self,iso(Vector2(source_cell),0),iso(Vector2(level.target),1),grid_scale())
+	if inside(state.seed):
+		draw_ground_sunbeam(state.seed)
+	var landed_apple := state.fruit_remaining>0 and state.fruit_fall>=1.0
+	if state.seed!=level.target and (landed_apple or state.seed_reveal_age>=0.0 or state.bloomed):
+		draw_ground_sunbeam(level.target)
+
+func draw_ground_sunbeam(cell: Vector2i) -> void:
+	if not ground_receives_light(cell): return
+	var source_cell := cell-level.sunlight_offset
+	var source := iso(Vector2(source_cell),0)
+	if level.sunlight_offset==Vector2i.ZERO:
+		source.x-=TILE.x*0.85*grid_scale()
+	var landing := iso(Vector2(cell),1)
+	var toward_sky := source-landing
+	if toward_sky.y>=0.0: return
+	var screen_top := board_transform().affine_inverse()*get_viewport_rect().position
+	var start_y := minf(source.y,screen_top.y-2.0*grid_scale())
+	var start := landing+toward_sky*((start_y-landing.y)/toward_sky.y)
+	PixelSunbeam.draw(self,start,landing,grid_scale(),1.0,Vector2(14,33))
 
 func draw_surface(cell: Vector2i,p: Vector2) -> void:
 	if has_resin(cell): draw_resin_puddle(p)
@@ -1173,7 +1283,9 @@ func draw_surface(cell: Vector2i,p: Vector2) -> void:
 		var half_tile := TILE*grid_scale()
 		draw_texture_rect(soil,Rect2(p-half_tile,half_tile*2),false,tint)
 	if cell==level.target:
-		if state.fruit_remaining>0 and state.fruit_fall>=1.0: draw_fruit(p,float(state.fruit_remaining)/level.fruit_pieces)
+		if state.fruit_remaining>0 and state.fruit_fall>=1.0:
+			var on_ground := state.fruit_remaining - int(state.ant_piece_age>=0.0)
+			draw_fruit(p,float(on_ground)/level.fruit_pieces)
 		if state.seed_reveal_age>=0.0: draw_seed_reveal(p)
 	if cell==state.seed:
 		if cell==level.target and staged_plant(): draw_plant(p)
@@ -1469,13 +1581,27 @@ func draw_small_ant(centre: Vector2, heading: Vector2, s: float, gait: float, ca
 		draw_rect(Rect2(piece,Vector2(1,1)*s),Color(SUN,opacity))
 
 func draw_fruit(p: Vector2, fullness: float) -> void:
-	var s := grid_scale()
-	var width := lerpf(0.63,1.0,fullness)*s
-	var height := lerpf(0.55,1.0,fullness)*s
 	const APPLE := preload("res://art/apple_study/apple.png")
-	var scale_xy := Vector2(width,height)
-	var top_left := (p-Vector2(20,40)*scale_xy).round()
-	draw_texture_rect(APPLE,Rect2(top_left,APPLE.get_size()*scale_xy),false)
+	if fullness<=0.0: return
+	var s := grid_scale()
+	var origin_px := (p-Vector2(20,40)*s).round()
+	if fullness>=1.0:
+		draw_texture_rect(APPLE,Rect2(origin_px,APPLE.get_size()*s),false)
+		return
+
+	# Expose a stepped edge of flesh as chunks leave the existing right-hand bite.
+	var cut_x := 28.75 if fullness>0.5 else 22.5
+	for y in range(APPLE.get_height()):
+		var bite := maxi(0,7-absi(y-24)/2) + maxi(0,3-absi(y-33))
+		var edge := clampi(roundi(cut_x)-bite,1,APPLE.get_width())
+		if y<13 and cut_x>=22.0: edge=APPLE.get_width()
+		var strip := Rect2(0,y,edge,1)
+		draw_texture_rect_region(APPLE,Rect2(origin_px+strip.position*s,strip.size*s),strip)
+		# The cut face stays inside the red body, clear of the leaf and stem.
+		if y>=14 and y<=33 and edge>=7:
+			var depth := mini(3,1+mini(y-14,33-y))
+			var flesh := Color("f2ce87") if y<29 else Color("d8a463")
+			draw_rect(Rect2(origin_px+Vector2(edge-depth,y)*s,Vector2(depth,1)*s),flesh)
 
 func draw_canopy_fruit() -> void:
 	if state.fruit_remaining<=0 or state.fruit_fall>=1.0: return
@@ -1629,7 +1755,7 @@ func draw_underground(cell: Vector2i,p: Vector2,n: int) -> void:
 	var s := grid_scale()
 	var key := Vector3i(cell.x,cell.y,n)
 	B1.tile(self,B1.SOILS[(cell.x+cell.y)%2],p,s)
-	if key==level.water_source:
+	if key==level.water_source or (n==2 and cell in level.underground_water_tiles):
 		draw_water_tile(p)
 		return
 	if level.sliding_roots and level.root_region.has_point(cell):
@@ -1711,7 +1837,7 @@ func draw_lift_hole(p: Vector2) -> void:
 	draw_colored_polygon(rim,SOIL_DARK.darkened(0.55))
 	rim.append(rim[0])
 	draw_polyline(rim,BRANCH,2*scale_factor)
-	label_at(p+Vector2(-12,-14)*scale_factor,"LIFT",10,BRANCH)
+	label_at(p+Vector2(-12,-14)*scale_factor,"LIFT",10,UI_TEXT)
 
 func draw_linked_root_block(group: String) -> void:
 	var low := Vector2i(8,8)
@@ -1834,7 +1960,7 @@ func draw_down_root_port(p: Vector2, color: Color, scale_factor: float) -> void:
 
 func draw_root_port(p: Vector2, peer: Vector3i, color: Color, scale_factor: float) -> void:
 	if peer.z>state.layer:
-		label_at(p+Vector2(12,12)*scale_factor,"DOWN "+str(peer.z+1),10,color)
+		label_at(p+Vector2(12,12)*scale_factor,"DOWN "+str(peer.z+1),10,UI_TEXT)
 		return
 	var socket := p-Vector2(0,12)*scale_factor
 	draw_line(p,socket,SOIL,7*scale_factor)
@@ -1842,10 +1968,10 @@ func draw_root_port(p: Vector2, peer: Vector3i, color: Color, scale_factor: floa
 	draw_circle(socket,5*scale_factor,FOREST_DEEP)
 	draw_arc(socket,5*scale_factor,0,TAU,12,color,scale_factor)
 	draw_polyline(PackedVector2Array([socket+Vector2(-2,1)*scale_factor,socket+Vector2(0,-1)*scale_factor,socket+Vector2(2,1)*scale_factor]),color,scale_factor)
-	label_at(socket+Vector2(10,2)*scale_factor,"UP "+str(peer.z+1),10,color)
+	label_at(socket+Vector2(10,2)*scale_factor,"UP "+str(peer.z+1),10,UI_TEXT)
 
 func direction_buttons_visible() -> bool:
-	return not overview and ending_time<0 and view_progress>=1.0 and chapter_time<=0
+	return not overview and ending_time<0 and view_progress>=1.0 and not chapter_visible
 
 func direction_button_rect(direction: Vector2i) -> Rect2:
 	var middle := Vector2.ONE*(SIZE-1)*0.5
@@ -1897,82 +2023,45 @@ func draw_hud() -> void:
 		draw_rect(Rect2(0,0,960,115),FOREST_DEEP)
 		draw_rect(Rect2(0,725,960,95),FOREST_DEEP)
 	draw_level_selector()
-	for i in range(level.active_layers.size()):
-		var n: int=level.active_layers[i]
-		var rect := layer_button_rect(i)
-		var active := n==state.layer
-		var layer_color := Color("24658b") if n==0 else FOREST if n==1 else Color("19191b")
-		draw_rect(rect,layer_color if active else layer_color.darkened(0.24))
-		if active: draw_rect(Rect2(rect.position,Vector2(3,rect.size.y)),SUN)
-		draw_string(font,rect.position+Vector2(0,rect.size.y*0.5+5),NAMES[n],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,16,SUN if active else CREAM)
 	if level.active_layers.size()>1: draw_layer_shortcut()
 
-func layer_button_rect(index: int) -> Rect2:
-	const BUTTON_SIZE := Vector2(60,52)
-	var center_y := 420.0+(index-(level.active_layers.size()-1)*0.5)*(BUTTON_SIZE.y+36.0)
-	return Rect2(Vector2(18,center_y-BUTTON_SIZE.y*0.5),BUTTON_SIZE)
+func layer_shortcut_rect() -> Rect2:
+	return Rect2(22,get_viewport_rect().size.y-59,200,40)
 
 func draw_layer_shortcut() -> void:
-	var current := layer_button_rect(level.active_layers.find(state.layer))
-	var target := layer_button_rect(level.active_layers.find(next_layer()))
-	var cap := Rect2(Vector2.ZERO,Vector2(42,21))
-	var tip: Vector2
-	var forward: Vector2
-	if target.position.y>current.position.y or level.active_layers.size()==2:
-		forward=Vector2.DOWN if target.position.y>current.position.y else Vector2.UP
-		var start := current.get_center()+Vector2(-15,0)+forward*(current.size.y*0.5+2)
-		tip=target.get_center()+Vector2(-15,0)-forward*(target.size.y*0.5+2)
-		draw_line(start,tip-forward*4,SUN,2)
-		cap.position=((start+tip)*0.5+Vector2(9,-10)).round()
-	else:
-		# Return around the stack so the arrow bypasses intermediate layers.
-		var start := Vector2(current.end.x+2,current.get_center().y)
-		tip=Vector2(target.end.x+2,target.get_center().y)
-		var rail := start.x+18
-		draw_polyline(PackedVector2Array([start,Vector2(rail,start.y),Vector2(rail,tip.y),tip+Vector2(4,0)]),SUN,2)
-		forward=Vector2.LEFT
-		cap.position=Vector2(rail-cap.size.x*0.5,(start.y+tip.y-cap.size.y)*0.5).round()
-	draw_colored_polygon(PackedVector2Array([tip,tip-forward*7+forward.orthogonal()*4,tip-forward*7-forward.orthogonal()*4]),SUN)
-	draw_rect(cap,FOREST_DEEP)
-	draw_rect(cap,SUN,false,1)
-	draw_string(font,cap.position+Vector2(0,15),"Shift",HORIZONTAL_ALIGNMENT_CENTER,cap.size.x,14,SUN)
+	var row := layer_shortcut_rect()
+	var target := next_layer()
+	var destination := ["Sky","Ground","Underground","Underground B2","Underground B3"]
+	var ink := UI_INK if state.layer==0 else UI_TEXT
+	var cap := Rect2(row.position+Vector2(3,8),Vector2(48,24))
+	draw_rect(cap,ink,false,1)
+	draw_string(HEADING_FONT,cap.position+Vector2(0,18),"Shift",HORIZONTAL_ALIGNMENT_CENTER,cap.size.x,16,ink)
+	var arrow := Vector2.DOWN if target>state.layer else Vector2.UP
+	var center := row.position+Vector2(66,20)
+	var tip := center+arrow*7
+	draw_line(center-arrow*7,tip,ink,2)
+	draw_polyline(PackedVector2Array([tip-arrow*5+Vector2.LEFT*5,tip,tip-arrow*5+Vector2.RIGHT*5]),ink,2)
+	draw_string(HEADING_FONT,row.position+Vector2(81,27),destination[target],HORIZONTAL_ALIGNMENT_LEFT,-1,18,ink)
 
 func draw_level_selector() -> void:
-	var index := level_index()
 	if home_requested.has_connections():
-		draw_rect(HOME_BUTTON,FOREST)
-		label_at(HOME_BUTTON.position+Vector2(17,18),"HOME",12,CREAM)
-	draw_rect(DEMO_BUTTON,FOREST)
-	var in_demo := level.id==DEMO.id
-	label_at(DEMO_BUTTON.position+Vector2(9 if in_demo else 20,18),"CHAPTERS" if in_demo else "DEMO",12,CREAM)
-	for i in range(2):
-		var enabled := index>0 if i==0 else index>=0 and index<LEVELS.size()-1
-		var p := Vector2(874+i*36,10)
-		draw_rect(Rect2(p,Vector2(28,27)),FOREST if enabled else SOIL_DARK)
-		label_at(p+Vector2(9,19),"<" if i==0 else ">",15,CREAM if enabled else MUTED)
+		draw_style_box(preload("res://assets/ui/menu_theme.tres").get_stylebox("normal","Button"),HOME_BUTTON)
+		draw_string(HEADING_FONT,HOME_BUTTON.position+Vector2(0,23),"Menu",HORIZONTAL_ALIGNMENT_CENTER,HOME_BUTTON.size.x,18,MENU_TEXT)
+	var seconds := floori(play_seconds)
+	var ink := UI_INK if state.layer==0 and ending_time<0 else UI_TEXT
+	var edge := get_viewport_rect().size.x-22
+	draw_string(HEADING_FONT,Vector2(edge-240,40),"Time  %02d:%02d" % [floori(seconds/60.0),seconds%60],HORIZONTAL_ALIGNMENT_RIGHT,124,18,ink)
+	draw_string(HEADING_FONT,Vector2(edge-106,40),"Moves  %d" % state.moves,HORIZONTAL_ALIGNMENT_RIGHT,106,18,ink)
 
 func handle_level_navigation(event: InputEvent) -> bool:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode==KEY_ESCAPE and home_requested.has_connections():
-			home_requested.emit()
-			return true
-		if event.keycode==KEY_PAGEUP:
-			change_level(-1)
-			return true
-		if event.keycode==KEY_PAGEDOWN or (level_complete and event.keycode in [KEY_ENTER,KEY_KP_ENTER]):
-			next_level()
-			return true
-	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
-		if HOME_BUTTON.has_point(event.position) and home_requested.has_connections():
-			home_requested.emit()
-			return true
-		if DEMO_BUTTON.has_point(event.position):
-			load_level(FIRST_LEVEL if level.id==DEMO.id else DEMO)
-			return true
-		for i in range(2):
-			if Rect2(874+i*36,10,28,27).has_point(event.position):
-				change_level(-1 if i==0 else 1)
-				return true
+	var menu_pressed: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE
+	var menu_clicked: bool = event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and HOME_BUTTON.has_point(event.position) and not chapter_visible
+	if (menu_pressed or menu_clicked) and home_requested.has_connections():
+		if pause_requested.has_connections(): pause_requested.emit()
+		else: home_requested.emit()
+		return true
+	if level_complete and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
+		return next_level()
 	return false
 
 func actor_cell() -> Vector2i:
@@ -2043,7 +2132,7 @@ func draw_preview() -> void:
 	if state.layer==1 and ground_motion_active(): return
 	var sliding_floor := state.layer>=2 and level.sliding_roots
 	if state.layer>=2 and state.layer!=state.worm_layer:
-		label_at(Vector2(260,580),"Worm is on layer %d. Bring it to the lift first." % (state.worm_layer+1),14,MUTED)
+		label_at(Vector2(260,580),"Worm is on layer %d. Bring it to the lift first." % (state.worm_layer+1),14,UI_TEXT)
 		return
 	if sliding_floor: return
 	if inside(hover): outline_cell(hover,LEAF if click_cell_available(hover) else SALMON)
@@ -2057,7 +2146,7 @@ func hover_action(cell: Vector2i) -> HoverAction:
 	return HoverAction.WALK
 
 func draw_hover_action() -> void:
-	if not inside(hover) or overview or view_progress<1.0 or ending_time>=0 or chapter_time>0 or actions_locked(): return
+	if not inside(hover) or overview or view_progress<1.0 or ending_time>=0 or chapter_visible or actions_locked(): return
 	if state.layer>=2 and level.sliding_roots:
 		if not exchange_hover_position.is_finite(): return
 		var direction := underground_direction_at(exchange_hover_position)
@@ -2473,20 +2562,24 @@ func undo_move() -> void:
 	slide_cells.clear()
 	cancel_surface_walk()
 	if history.is_empty(): return
+	defeat_hold_left=0.0
 	defeat_dialog.hide()
 	slide_age=1.0
 	last_step_at=-1.0
 	var old_layer: int=state.layer
 	butterfly_sound.stop()
 	if sniff_sound: sniff_sound.stop()
+	final_music_finished=false
 	if clear_music: clear_music.stop()
+	if beetle_step_sound: beetle_step_sound.stop()
 	if push_sound: push_sound.stop()
 	if brick_slide_sound: brick_slide_sound.stop()
 	if leaf_chew_sound: leaf_chew_sound.stop()
 	ending_time=-1.0
 	level_complete=false
 	completion_age=0.0
-	chapter_time=0.0
+	chapter_visible=false
+	thunder_sound.stop()
 	epilogue_age=0.0
 	state.restore(history.pop_back())
 	var restored_layer: int=state.layer
@@ -2543,6 +2636,8 @@ func move_actor(delta: Vector2i) -> void:
 				state.ball_push["ant_to"]=destination
 				state.ball_push["ant_walk"]=walk
 				state.ball_push["ant_absorbed"]=absorbed
+		elif next not in level.surface_water_tiles:
+			beetle_step_sound.play()
 		state.beetle=next
 		if next in level.surface_water_tiles:
 			start_water_fall(next)
@@ -2753,19 +2848,32 @@ func recompute() -> void:
 func reset_garden() -> void:
 	load_level(loaded_definition)
 
+func in_final_epilogue() -> bool:
+	return level_complete and final_music_finished
+
+func _input(event: InputEvent) -> void:
+	if not in_final_epilogue(): return
+	get_viewport().set_input_as_handled()
+	if not epilogue_return_ready(): return
+	if event is InputEventKey and event.pressed and not event.echo:
+		home_requested.emit()
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE]:
+		home_requested.emit()
+
 func _unhandled_input(event: InputEvent) -> void:
-	if defeat_dialog and defeat_dialog.visible:
+	if defeat_hold_left>0.0 or (defeat_dialog and defeat_dialog.visible):
 		if event is InputEventKey and event.pressed and not event.echo:
 			match event.keycode:
-				KEY_ESCAPE: return_from_defeat()
+				KEY_ESCAPE:
+					if defeat_dialog.visible: return_from_defeat()
 				KEY_R: reset_garden()
 				KEY_Z: undo_move()
 		get_viewport().set_input_as_handled()
 		return
 	if handle_level_navigation(event): return
-	if chapter_time>0:
-		if (event is InputEventKey and event.pressed and event.keycode in [KEY_ENTER,KEY_SPACE]) or (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT):
-			chapter_time=0.0
+	if chapter_visible:
+		if (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]) or (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT):
+			chapter_visible=false
 		queue_redraw()
 		return
 	if ending_time>=0:
@@ -2779,12 +2887,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		queue_redraw()
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
 		if click_direction_button(event.position): return
-		if level.active_layers.size()>1:
-			for i in level.active_layers.size():
-				if layer_button_rect(i).has_point(event.position):
-					select_layer(level.active_layers[i])
-					return
-		if view_progress>=1 and not overview and event.position.y>115 and event.position.y<725:
+		if level.active_layers.size()>1 and layer_shortcut_rect().has_point(event.position):
+			select_layer(next_layer())
+			return
+		if view_progress>=1 and not overview:
 			var cell := cell_at(event.position,state.layer)
 			if inside(cell):
 				if state.layer==1:
@@ -2840,16 +2946,11 @@ func draw_dung_delivery() -> void:
 func draw_beetle(p: Vector2, rival_facing := Vector2i.ZERO, rival := false) -> void:
 	draw_beetle_sprite(p,rival_facing,rival)
 
-func draw_beetle_sprite(p: Vector2, rival_facing: Vector2i, rival: bool, rival_pushing := false, _stride := 0.0, opacity := 1.0, rival_moving := false) -> void:
+func draw_beetle_sprite(p: Vector2, rival_facing: Vector2i, rival: bool, _rival_pushing := false, _stride := 0.0, opacity := 1.0, rival_moving := false) -> void:
 	var facing := rival_facing if rival else state.beetle_facing
 	var moving := rival_moving if rival else not state.ball_push.is_empty() or (last_step_at>=0 and visual_clock-last_step_at<2*Beetles.WALK_FRAME_SECONDS)
 	var clock := visual_clock-walk_started_at if moving and not rival else visual_clock
 	Beetles.draw(self,p,DIRECTIONS.find(facing),rival,moving,clock,opacity,beetle_pixel_scale())
-	if rival and not rival_pushing:
-		var forward := (iso(Vector2(facing),1)-iso(Vector2.ZERO,1)).normalized()*grid_scale()
-		var side := forward.orthogonal()
-		var tip := p+forward*28
-		draw_polyline(PackedVector2Array([tip-forward*4-side*3,tip,tip-forward*4+side*3]),Color(SUN,opacity),grid_scale())
 
 func draw_worm(p: Vector2) -> void:
 	var positions: Array[Vector2]=[p]

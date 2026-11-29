@@ -135,7 +135,9 @@ func _initialize() -> void:
 			world.select_layer(0)
 			world.advance_view(world.SHIFT_SECONDS)
 			check(world.level.target==Vector2i(5,0) and world.level.eat_limit==6,"4.3 restores the fixed A6 apple and adds six-trip decisions")
-			check(world.level.surface_water_tiles==[Vector2i(world.level.water_source.x,world.level.water_source.y)],"4.3 ground water at E7 aligns with the underground source")
+			var pond_edges := [Vector2i(6,5),Vector2i(7,5),Vector2i(7,3),Vector2i(7,4)]
+			check(world.level.obstacles==[Vector2i(3,0)],"A4 beside the ant nest stays a rock")
+			check(world.level.underground_water_tiles==pond_edges and world.level.surface_water_tiles==[Vector2i(6,4)]+pond_edges,"Both layers have the same pond footprint around E7")
 			check(world.level.sunlight_offset==Vector2i.ZERO and not world.ground_receives_light(world.level.target),"The apple-bearing A6 leaf directly shades the plant")
 			for keys in ["QEQEDA","EQEQED","EQEDAD","QEDEQE","EQEDEQ"]:
 				var choices: Array[int]=[]

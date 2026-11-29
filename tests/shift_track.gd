@@ -40,6 +40,7 @@ func _initialize() -> void:
 	world.set_process(false)
 	for level in world.LEVELS: check(level.validate().is_empty(),"A chapter resource validates")
 	world.load_level(load("res://levels/shift_track_passage.tres"))
+	world.chapter_visible=false
 	check(world.state.rivals.is_empty() and world.state.fruit_remaining==0,"2.1 only teaches clearing an ant-blocked passage")
 	for direction in world.DIRECTIONS:
 		check(world.can_move(direction),"The opening leaves all four walking directions available")

@@ -12,7 +12,7 @@ func check(value: bool, description: String) -> void:
 		printerr("FAIL: "+description)
 
 func press(keycode: Key) -> void:
-	if w.chapter_time>0: w._process(w.CHAPTER_SECONDS)
+	w.chapter_visible=false
 	var event := InputEventKey.new()
 	event.keycode=keycode
 	event.pressed=true
@@ -20,7 +20,8 @@ func press(keycode: Key) -> void:
 
 func solve_basic() -> void:
 	# Roll across row G, push through E7, then approach the flower from D5.
-	w._process(w.chapter_time+6.0)
+	w.chapter_visible=false
+	w._process(6.0)
 	for key in "QEEQQQAADDDADEEEDEQQAQE":
 		var direction: Vector2i=w.DIRECTIONS["QEAD".find(key)]
 		check(w.can_move(direction),"The introductory route stays safe around resin")
@@ -97,6 +98,8 @@ func check_basic_level() -> void:
 	check(w.level.id==DETOUR.id,"Finishing 1.1 advances to 1.2")
 
 func check_detour_level() -> void:
+	w.chapter_visible=false
+	w._process(w.ENTRY_DURATION)
 	check(w.level.active_layers==[1] and w.state.plant_growth==2,"The detour has one layer and starts with a bud")
 	check(w.state.rivals.size()==4 and w.level.obstacles==[Vector2i(2,0),Vector2i(4,2),Vector2i(6,6)],"Four guards share the board with the A3, C5 and G7 rocks")
 	for approach in [{"keys_sequence":"QQQQAAAQ","guard":1},{"keys_sequence":"QQQQQQQAAADDD","guard":2}]:
@@ -123,11 +126,12 @@ func check_detour_level() -> void:
 	var click := InputEventMouseButton.new()
 	click.button_index=MOUSE_BUTTON_LEFT
 	click.pressed=true
-	click.position=w.DEMO_BUTTON.get_center()
+	click.position=Vector2(830,23)
 	w._unhandled_input(click)
-	check(w.level.id==DEMO.id and w.level.active_layers==[0,1,2],"The Demo button opens the original three-layer layout")
-	w._unhandled_input(click)
-	check(w.level.id==BASIC.id and w.state.moves==0,"The Chapters button returns to the first level")
+	press(KEY_PAGEUP)
+	press(KEY_PAGEDOWN)
+	check(w.level.id=="shift_track_passage","The old HUD and keyboard shortcuts cannot skip a level")
+
 
 func check_load_isolation() -> void:
 	load_shortcut_fixture()
@@ -138,7 +142,8 @@ func check_load_isolation() -> void:
 	w.advance_ant(w.ANT_CARRY_SECONDS*0.5)
 	check(w.state.ant_piece_age>0 and not w.history.is_empty(),"Isolation fixture includes moving fruit cargo and undo history")
 	w.load_level(BASIC)
-	w._process(w.chapter_time+6.0)
+	w.chapter_visible=false
+	w._process(w.ENTRY_DURATION + 6.0)
 	var basic_initial: Dictionary=w.state.capture()
 	w._process(10.0)
 	check(w.state.capture()==basic_initial,"Loading a basic level stops all previous automatic simulation")
@@ -153,7 +158,7 @@ func check_load_isolation() -> void:
 	check(w.state.layer==1 and w.state.moves==0 and w.state.seed_fall<0,"Returning to the demo restores its start")
 	check(w.state.ball_push.is_empty() and w.state.eaten.is_empty() and w.state.ant_piece_age<0 and w.state.fruit_remaining==DEMO.fruit_pieces,"Returning to the demo has no in-flight work")
 	check(w.ending_time<0 and not w.level_complete and w.history.is_empty() and w.view_progress==1,"Load clears camera transition, ending and history")
-	check(w.view_zoom==w.PLAY_VIEW_ZOOM and w.view_offset==w.PLAY_VIEW_OFFSET and w.view_snapshot==null,"Load restores the play camera")
+	check(w.view_zoom==w.PLAY_VIEW_ZOOM and w.view_offset==w.play_view_offset() and w.view_snapshot==null,"Load restores the play camera")
 	# A moved block keeps its ports and owns a copy of the source data.
 	var key := Vector3i(3,4,2)
 	var original: Array=DEMO.initial_pipes[key].ports.duplicate()

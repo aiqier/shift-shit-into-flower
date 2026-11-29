@@ -24,4 +24,4 @@ initial_state = {
 water_available = true
 plant_requirements = PackedStringArray("dung")
 goal_requirements = PackedStringArray("bloom")
-intro = "Push the dung forward. Watch the resin when walking around to change direction."
+intro = "Use WASD or click a tile to walk. Stand behind the dung ball to push it."

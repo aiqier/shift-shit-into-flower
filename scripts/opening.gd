@@ -10,9 +10,9 @@ const BeetleAnimation := preload("res://scripts/beetle_animation.gd")
 const E_ROW := 1
 const D_ROW := 3
 const BG := Color.BLACK
-const INK := Color("e4ded1")
-const EARTH := Color("bb8872")
-const PETAL := Color("fba02a")
+const INK := Color("fff1ce")
+const EARTH := Color("bc795f")
+const PETAL := Color("ffc45c")
 const TITLE_START_AT := 0.15
 const TITLE_SETTLED_AT := 0.80
 const SUBTITLE_START_AT := 0.85
@@ -44,7 +44,6 @@ const HALF_TILE := Vector2(56,34)
 var elapsed := 0.0
 var done := false
 const TITLE_FONT := preload("res://assets/ui/fonts/heading.tres")
-const UI_FONT := preload("res://assets/ui/fonts/reading.tres")
 var poster: TextureRect
 
 func _ready() -> void:
@@ -92,9 +91,9 @@ func draw_title() -> void:
 	var title_fade := smoothstep(TITLE_START_AT,TITLE_SETTLED_AT,elapsed)
 	var title_x := LEFT
 	for part: String in ["shi","(","f",")","t"]:
-		var color := INK
+		var color := EARTH
 		match part:
-			"(",")": color=EARTH
+			"(",")": color=INK
 			"f": color=PETAL
 		lettering(part,title_x,BASELINE-64.0,TITLE_SIZE,BG.lerp(color,title_fade))
 		title_x+=text_width(part,TITLE_SIZE)
@@ -186,4 +185,4 @@ func _draw() -> void:
 	if reveal>0:
 		draw_rect(Rect2(0,0,960,820),Color(BG,reveal))
 	draw_rect(SKIP,Color(BG,0.85))
-	draw_string(UI_FONT,SKIP.position+Vector2(12,24),"跳过 / ESC" if reveal<1 else "继续 / ENTER",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(INK,smoothstep(TITLE_START_AT,TITLE_SETTLED_AT,elapsed)))
+	draw_string(TITLE_FONT,SKIP.position+Vector2(12,24),"ESC: SKIP" if reveal<1 else "ENTER: CONTINUE",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(Color("f7f6f2"),smoothstep(TITLE_START_AT,TITLE_SETTLED_AT,elapsed)))

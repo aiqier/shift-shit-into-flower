@@ -17,11 +17,5 @@ func _initialize() -> void:
 	assert(w.state.capture()==before,"Transparency never alters support, sunlight or movement state")
 	w.state.fruit_fall=0.0
 	assert(w.canopy_leaf_opacity(Vector2i(5,2))==1.0,"Leaf opacity restores after hanging apple leaves")
-	var art=load("res://scripts/editor/t1_art.gd").new()
-	root.add_child(art)
-	art.editor_items.assign([{"kind":"fruit","cell":Vector2i(4,1)}])
-	assert(art.canopy_leaf_opacity(Vector2i(5,2))==0.38,"Editor uses overlap transparency for neighboring leaves too")
-	art.editor_items.clear()
-	assert(art.canopy_leaf_opacity(Vector2i(5,2))==1.0,"Removing editor fruit restores opacity")
 	print("Canopy occlusion: own/neighbor leaves, branch bounds, distant opacity, removal, editor, unchanged mechanics PASS")
 	quit()

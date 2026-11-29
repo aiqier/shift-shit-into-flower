@@ -103,7 +103,7 @@ func draw_hud() -> void:
 	label_at(Vector2(22,33),"SHIFT SHIT",25,PIXEL_CREAM,HEADING_FONT)
 	label_at(Vector2(22,56),"1 / ART STUDY",14,PIXEL_GOLD)
 	label_at(Vector2(422,32),"MOVES  %02d" % state.moves,15,PIXEL_CREAM)
-	panel(PIXEL_HOME,"HOME / 返回")
+	panel(PIXEL_HOME,"HOME")
 	panel(PIXEL_UNDO,"Z  UNDO")
 	panel(PIXEL_RESET,"R  RESTART")
 	label_at(Vector2(304,788),"THE FLOWER OPENS" if level_complete else "WASD  MOVE     CLICK  WALK / PUSH",15,PIXEL_CREAM)

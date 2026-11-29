@@ -15,7 +15,8 @@ func _initialize() -> void:
 	world.set_process(false)
 	check(CHALLENGE.validate().is_empty(),"1.3 has a valid surface-only layout")
 	check(world.load_level(CHALLENGE),"Load 1.3")
-	world._process(world.CHAPTER_SECONDS)
+	world.chapter_visible=false
+	world._process(0.0)
 	var initial: Dictionary=world.state.capture()
 	replay("DEEE")
 	check(world.state.rival_failed,"Pushing straight ahead exposes dung to the side sentry")
@@ -35,6 +36,6 @@ func _initialize() -> void:
 	world._process(world.NEXT_LEVEL_SECONDS)
 	check(world.level.id==CHALLENGE.id,"Automatic advance lets the clear cue finish")
 	world._process(world.clear_music.stream.get_length())
-	check(world.level.id=="shift_track_passage" and world.chapter_time>0,"1.3 automatically leads to the Shift Track title")
+	check(world.level.id=="shift_track_passage" and world.chapter_visible,"1.3 automatically leads to the Shift Track title")
 	print("Shift Place 1.3: ","PASS" if failures==0 else str(failures)+" failures")
 	quit(0 if failures==0 else 1)

@@ -35,7 +35,7 @@ func _initialize() -> void:
 	check(world.state.capture()==before,"Undo restores the action that exposed the dung")
 	world.reset_garden()
 	check(not world.state.rival_failed and world.state.rivals[0].cell==Vector2i(2,1),"Restart resets enemies")
-	world.chapter_time=0
+	world.chapter_visible=false
 	world._process(0)
 	check(world.state.rival_failed,"An already visible ball triggers theft even while the player is idle")
 	world._process(10)
@@ -69,12 +69,20 @@ func _initialize() -> void:
 	check(world.state.rival_theft.done and world.state.ball==Vector2i(2,2) and world.state.rivals[0].cell==Vector2i(2,1),"A boxed-in thief also stays visible in the failure pose")
 	world.reset_garden()
 	check(world.state.rival_theft.is_empty() and not world.state.rival_failed,"Restart clears the theft animation")
+	world.load_level(load("res://levels/shift_track_passage.tres"))
 	world.load_level(load("res://levels/first_push.tres"))
 	check(world.actions_locked() and world.state.rivals[0].cell==Vector2i(2,0) and world.state.rivals[0].facing==Vector2i.DOWN,"The A3 rival starts facing A")
 	world.move_actor(Vector2i.LEFT)
-	world._process(world.chapter_time)
+	world._process(60.0)
+	check(world.chapter_visible,"The chapter waits for the reader")
+	var confirm := InputEventKey.new()
+	confirm.keycode=KEY_ENTER
+	confirm.pressed=true
+	world._unhandled_input(confirm)
 	check(world.state.moves==0 and world.departure_age==0,"The chapter card holds the opening pose")
-	world._process(1.65)
+	world._process(world.ENTRY_DURATION - 0.1)
+	check(world.departure_age==0 and world.actions_locked(),"The entry fog holds the entire opening demonstration")
+	world._process(0.1 + 1.65)
 	check(world.actions_locked() and world.departure_age>world.DEPARTURE_ROLL,"The guard rolls its own ball before control is released")
 	world._process(0.25)
 	check(is_equal_approx(world.departure_travel(),1.0),"The dung reaches A6")

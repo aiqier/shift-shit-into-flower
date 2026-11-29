@@ -1,10 +1,95 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=13 format=3]
 
-[ext_resource type="Script" path="res://scripts/world.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/playable_world.gd" id="1"]
 [ext_resource type="AudioStreamWAV" path="res://assets/audio/woodland_dorset_chorus.wav" id="music"]
+
+[ext_resource type="Shader" path="res://scripts/sky_flow.gdshader" id="3"]
+
+[ext_resource type="Shader" path="res://scripts/meadow_flow.gdshader" id="4"]
+
+[ext_resource type="Shader" path="res://scripts/subsoil_flow.gdshader" id="5"]
+
+[ext_resource type="Shader" path="res://scripts/level_entry_fog.gdshader" id="fog"]
+[ext_resource type="Font" path="res://assets/ui/fonts/heading.tres" id="heading"]
+
+[ext_resource type="Script" path="res://scripts/entry_controls.gd" id="controls"]
+
+[sub_resource type="ShaderMaterial" id="EntryFogMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("fog")
+
+[sub_resource type="ShaderMaterial" id="SubsoilMaterial"]
+shader = ExtResource("5")
+
+[sub_resource type="ShaderMaterial" id="MeadowMaterial"]
+shader = ExtResource("4")
+
+[sub_resource type="ShaderMaterial" id="SkyMaterial"]
+shader = ExtResource("3")
 
 [node name="ShiftShit" type="Node2D"]
 script = ExtResource("1")
+show_play_hud_bands = false
+fullscreen_view_fade = true
 
 [node name="LevelMusic" type="AudioStreamPlayer" parent="."]
+bus = &"Music"
 stream = ExtResource("music")
+
+[node name="Sky" type="ColorRect" parent="."]
+show_behind_parent = true
+mouse_filter = 2
+material = SubResource("SkyMaterial")
+
+[node name="Meadow" type="ColorRect" parent="."]
+visible = false
+show_behind_parent = true
+mouse_filter = 2
+material = SubResource("MeadowMaterial")
+
+[node name="Subsoil" type="ColorRect" parent="."]
+visible = false
+show_behind_parent = true
+mouse_filter = 2
+material = SubResource("SubsoilMaterial")
+
+[node name="EntryFog" type="ColorRect" parent="."]
+visible = false
+mouse_filter = 2
+material = SubResource("EntryFogMaterial")
+
+[node name="LevelName" type="Label" parent="EntryFog"]
+offset_left = 56.0
+offset_top = 51.0
+mouse_filter = 2
+theme_override_fonts/font = ExtResource("heading")
+theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(1, 0.968627, 0.647059, 1)
+
+[node name="ControlsHint" type="Node2D" parent="EntryFog/LevelName"]
+scale = Vector2(4, 4)
+script = ExtResource("controls")
+
+[node name="Instructions" type="VBoxContainer" parent="EntryFog"]
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = -390.0
+offset_right = 390.0
+offset_top = 176.0
+offset_bottom = 176.0
+mouse_filter = 2
+
+[node name="Heading" type="Label" parent="EntryFog/Instructions"]
+theme_override_fonts/font = ExtResource("heading")
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(0.968627, 0.964706, 0.949020, 1)
+horizontal_alignment = 1
+
+[node name="Description" type="Label" parent="EntryFog/Instructions"]
+theme_override_fonts/font = ExtResource("heading")
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_color = Color(0.968627, 0.964706, 0.949020, 1)
+horizontal_alignment = 1
+autowrap_mode = 3

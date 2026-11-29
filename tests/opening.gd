@@ -29,7 +29,7 @@ func _initialize() -> void:
 	assert(home.menu.process_mode==Node.PROCESS_MODE_INHERIT)
 	await process_frame
 	assert(home.opening==null and home.menu.visible and home.active_world==null)
-	home.open_t1_editor()
+	home.open_level(home.WorldView.FIRST_LEVEL,home.level_buttons.get_child(0))
 	await process_frame
 	assert(home.active_world!=null)
 	home.show_home()
@@ -59,8 +59,8 @@ func _initialize() -> void:
 	home=load("res://scenes/home.tscn").instantiate()
 	root.add_child(home)
 	await process_frame
-	home.open_editor()
+	home.open_level(home.WorldView.FIRST_LEVEL,home.level_buttons.get_child(0))
 	await process_frame
 	assert(home.opening==null and home.active_world!=null and not home.menu.visible)
-	print("Opening: ordered stages, poster-to-menu, keyboard/button skipping, no replay on return, editor access PASS")
+	print("Opening: ordered stages, poster-to-menu, keyboard/button skipping, no replay on return, level access PASS")
 	quit()

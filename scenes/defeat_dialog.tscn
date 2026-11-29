@@ -1,80 +1,14 @@
 [gd_scene format=3]
 
-[ext_resource type="Font" path="res://assets/ui/fonts/heading.tres" id="1"]
-[ext_resource type="Font" path="res://assets/ui/fonts/reading.tres" id="2"]
-[ext_resource type="Texture2D" path="res://assets/ui/menu_plank.png" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/menu_dialog.tscn" id="dialog"]
 
-[sub_resource type="StyleBoxFlat" id="Card"]
-bg_color = Color(0.09, 0.14, 0.115, 1)
-border_color = Color(0.58, 0.43, 0.26, 1)
-border_width_left = 2
-border_width_right = 2
-border_width_top = 2
-border_width_bottom = 2
+[node name="DefeatDialog" instance=ExtResource("dialog")]
 
-[sub_resource type="StyleBoxTexture" id="Wood"]
-texture = ExtResource("3")
-texture_margin_left = 10.0
-texture_margin_right = 10.0
-texture_margin_top = 4.0
-texture_margin_bottom = 4.0
-axis_stretch_horizontal = 1
-
-[sub_resource type="Theme" id="Buttons"]
-default_font = ExtResource("2")
-default_font_size = 21
-Button/styles/normal = SubResource("Wood")
-Button/styles/hover = SubResource("Wood")
-Button/styles/pressed = SubResource("Wood")
-Button/colors/font_color = Color(0.92, 0.88, 0.77, 1)
-Button/colors/font_hover_color = Color(1, 0.86, 0.53, 1)
-Button/colors/font_pressed_color = Color(1, 0.78, 0.44, 1)
-
-[node name="DefeatDialog" type="ColorRect"]
-visible = false
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-color = Color(0.02, 0.03, 0.02, 0.58)
-theme = SubResource("Buttons")
-
-[node name="Card" type="Panel" parent="."]
-anchors_preset = 8
-anchor_left = 0.5
-anchor_right = 0.5
-anchor_top = 0.5
-anchor_bottom = 0.5
-offset_left = -180.0
-offset_right = 180.0
-offset_top = -91.0
-offset_bottom = 91.0
-theme_override_styles/panel = SubResource("Card")
-
-[node name="Title" type="Label" parent="Card"]
-anchor_right = 1.0
-offset_top = 14.0
-offset_bottom = 93.0
-theme_override_fonts/font = ExtResource("1")
-theme_override_font_sizes/font_size = 54
-theme_override_colors/font_color = Color(0.91, 0.83, 0.69, 1)
+[node name="Title" parent="Card" index="0"]
 text = "Defeat"
-horizontal_alignment = 1
-vertical_alignment = 1
 
-[node name="Back" type="Button" parent="Card"]
-unique_name_in_owner = true
-offset_left = 28.0
-offset_top = 111.0
-offset_right = 174.0
-offset_bottom = 157.0
+[node name="Back" parent="Card" index="1"]
 text = "Back"
 
-[node name="Retry" type="Button" parent="Card"]
-unique_name_in_owner = true
-offset_left = 186.0
-offset_top = 111.0
-offset_right = 332.0
-offset_bottom = 157.0
+[node name="Retry" parent="Card" index="2"]
 text = "Retry"

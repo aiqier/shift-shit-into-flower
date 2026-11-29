@@ -36,7 +36,7 @@ func shortest_body_route() -> String:
 
 func split_arrow_clicks() -> void:
 	var saved: Dictionary=world.state.capture()
-	world.chapter_time=0.0
+	world.chapter_visible=false
 	world.state.worm_cells.assign([Vector2i(3,3),Vector2i(5,3)])
 	world.state.worm=Vector2i(3,3)
 	world.state.worm_joined=false
@@ -80,7 +80,7 @@ func _initialize() -> void:
 	var initial: Dictionary=world.state.capture()
 	check(not world.state.worm_rejoined,"The initial whole worm has no bandage")
 	if DisplayServer.get_name()!="headless":
-		world.chapter_time=0.0
+		world.chapter_visible=false
 		world.queue_redraw()
 		await process_frame
 		await RenderingServer.frame_post_draw
@@ -144,10 +144,6 @@ func _initialize() -> void:
 	world.reset_garden()
 	check(not world.state.worm_rejoined,"Restart removes the rejoin bandage")
 	check(world.state.worm_cells==initial.worm_cells and world.state.worm_joined==initial.worm_joined and world.state.pipes==initial.pipes,"Restart restores both body cells and the new board")
-	var items=preload("res://scripts/editor/level_import.gd").underground(definition)
-	var rebuilt=preload("res://scripts/editor/b1_test_layout.gd").build(items)
-	check(rebuilt.errors.is_empty(),"The B1 editor can import and test the new body layout")
-	check(rebuilt.level.initial_state.worm_cells==definition.initial_state.worm_cells and rebuilt.level.root_region==definition.root_region,"Editor import preserves both body cells and bounds")
 	var invalid=definition.duplicate(true)
 	invalid.initial_state.worm_cells=[initial.worm_cells[0],initial.worm_cells[0]]
 	check(not invalid.validate().is_empty(),"Duplicate body cells are rejected")

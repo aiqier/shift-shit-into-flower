@@ -1,8 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform vec4 meadow : source_color = vec4(0.38039, 0.60784, 0.26667, 1.0);
-uniform vec4 sunlit : source_color = vec4(0.54902, 0.70980, 0.34902, 1.0);
+uniform vec4 meadow : source_color = vec4(0.25490, 0.40000, 0.21569, 1.0);
+uniform vec4 sunlit : source_color = vec4(0.32157, 0.46667, 0.25490, 1.0);
 
 void fragment() {
 	vec2 p = floor(FRAGCOORD.xy / 2.0) * 2.0 * SCREEN_PIXEL_SIZE;

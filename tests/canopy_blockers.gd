@@ -28,7 +28,7 @@ func _initialize() -> void:
 	w.state.canopy_runs_used=0
 	w.state.caterpillar_run.clear()
 	w.departure_age=-1.0
-	w.chapter_time=0.0
+	w.chapter_visible=false
 	w.ending_time=-1.0
 	w.overview=false
 	w.view_progress=1.0

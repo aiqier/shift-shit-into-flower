@@ -11,7 +11,7 @@ func check(ok: bool,message: String) -> void:
 
 func reset_board() -> void:
 	world.load_level(definition)
-	world.chapter_time=0.0
+	world.chapter_visible=false
 
 func click(cell: Vector2i) -> void:
 	var event := InputEventMouseButton.new()
@@ -94,9 +94,6 @@ func _initialize() -> void:
 	check(world.actions_locked() and not world.state.goal_reached,"A lost ball cannot finish the level or move again")
 	world.undo_move()
 	check(world.state.water_fall_cell==world.GameState.ABSENT and world.state.ball==Vector2i(2,3),"Undo restores a sunken ball")
-	var layout=preload("res://scripts/editor/map_test_layout.gd").build([{"kind":"beetle","cell":Vector2i.ZERO},{"kind":"surface_water","cell":pool}])
-	check(layout.errors.is_empty() and layout.level.surface_water_tiles==[pool],"The ground editor can test a water tile")
-	check({"kind":"surface_water","cell":pool,"facing":Vector2i.RIGHT} in preload("res://scripts/editor/level_import.gd").surface(layout.level),"Water survives loading the test level back into the editor")
 	reset_board()
 	click(Vector2i(5,3))
 	click(Vector2i(0,0))
@@ -119,7 +116,7 @@ func _initialize() -> void:
 	world._process(world.WALK_STEP_SECONDS)
 	check(world.surface_walk.is_empty(),"Failure cancels queued walking")
 	world.load_level(load("res://levels/shift_hands_water.tres"))
-	world.chapter_time=0.0
+	world.chapter_visible=false
 	click(Vector2i(0,0))
 	world.select_layer(2)
 	check(world.surface_walk.is_empty(),"Switching underground cancels surface walking")

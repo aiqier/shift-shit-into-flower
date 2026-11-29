@@ -61,6 +61,7 @@ func _initialize() -> void:
 	world.set_process(false)
 	for definition in world.LEVELS: check(definition.validate().is_empty(),"All chapter layouts validate")
 	world.load_level(load("res://levels/shift_hands_water.tres"))
+	world.chapter_visible=false
 	check(not world.state.watered and world.staged_plant(),"3.1 starts with roots awaiting water")
 	var before: Dictionary=world.state.capture()
 	check(world.level.root_region==Rect2i(2,2,3,2),"3.1 uses a six-cell C3-D5 board")

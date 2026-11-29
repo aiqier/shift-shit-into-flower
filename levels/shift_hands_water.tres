@@ -5,7 +5,7 @@
 [resource]
 script = ExtResource("1")
 id = "shift_hands_water"
-title = "3.1 SHIFT HANDS / REACH THE WATER"
+title = "3.1 SHIFT HANDS / BACK TO THE ROOTS"
 active_layers = Array[int]([1, 2])
 start_layer = 1
 mechanics = PackedStringArray("push", "roots")
@@ -35,4 +35,4 @@ initial_state = {
 plant_requirements = PackedStringArray("seed", "water", "dung")
 goal_requirements = PackedStringArray("bloom")
 ending = "bloom"
-intro = "Try the six-cell underground board. Slide three root pieces to bring water to the seed."
+intro = "Press Shift to switch to the next map."
