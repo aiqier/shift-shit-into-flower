@@ -99,16 +99,17 @@ func draw_sky_backdrop() -> void:
 	pass
 
 func guide_ink() -> Color:
-	return UI_TEXT if state.layer >= 1 else UI_INK
+	return UI_TEXT
 
 func canopy_grid_color() -> Color:
 	return Color("285671aa")
 
 func draw_board_layer_label(right: Vector2, n: int, active: bool) -> void:
+	if settlement_controls_locked(): return
 	var pixel := 3 if active and not overview else 2
 	var center := right + Vector2(10 + 2.5 * pixel, 0)
 	for letter in NAMES[n]:
-		draw_glyph(letter,center,pixel,SUN if active and state.layer >= 1 else guide_ink())
+		draw_glyph(letter,center,pixel,SUN if active else guide_ink())
 		center.x += 6 * pixel
 
 func coordinate_pixel() -> int:
@@ -168,8 +169,8 @@ func draw_map_coordinates(n: int) -> void:
 	var scale_factor := grid_scale()
 	var pixel := coordinate_pixel()
 	for i in SIZE:
-		draw_glyph(str(i+1),iso(Vector2(i,0),n)+Vector2(20,-24)*scale_factor,pixel,guide_ink())
-		draw_glyph(String.chr(65+i),iso(Vector2(0,i),n)+Vector2(-20,-24)*scale_factor,pixel,guide_ink())
+		draw_glyph(str(i+1),iso(Vector2(i,0),n)+Vector2(25,-32)*scale_factor,pixel,guide_ink())
+		draw_glyph(String.chr(65+i),iso(Vector2(0,i),n)+Vector2(-25,-32)*scale_factor,pixel,guide_ink())
 
 func direction_button_rect(direction: Vector2i) -> Rect2:
 	var middle := Vector2.ONE * (SIZE - 1) * 0.5
@@ -180,7 +181,7 @@ func direction_button_rect(direction: Vector2i) -> Rect2:
 	var step := transform * iso(anchor,state.layer) - top_center
 	var rise := roundi(absf(step.y))
 	var center := top_center.round() + Vector2(signf(step.x)*2*rise,signf(step.y)*rise)
-	return Rect2(center - Vector2(40,31),Vector2(80,62))
+	return Rect2(center - Vector2(50,36),Vector2(100,72))
 
 func draw_direction_guides(_tint: Color) -> void:
 	if not direction_buttons_visible(): return
@@ -202,9 +203,9 @@ func draw_direction_guides(_tint: Color) -> void:
 		var neck := center+axis_step*2*pixel
 		var wing := axis_step.normalized().orthogonal()*2*pixel
 		var triangle := PackedVector2Array([tip,(neck+wing).round(),(neck-wing).round()])
-		# A narrow light rim keeps the lower controls legible over the distant boards.
+		# A narrow contrasting rim keeps the lower controls legible over the distant boards.
 		if state.layer < 2 and axis_step.y > 0:
-			var rim := UI_TEXT if state.layer == 0 else UI_INK
+			var rim := UI_INK
 			for offset in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
 				draw_glyph(KEYS[i],glyph_center+offset,pixel,rim)
 			draw_line(center,neck+axis_step,rim,pixel+2)

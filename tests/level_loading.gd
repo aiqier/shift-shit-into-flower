@@ -19,10 +19,10 @@ func press(keycode: Key) -> void:
 	w._unhandled_input(event)
 
 func solve_basic() -> void:
-	# Roll across row G, push through E7, then approach the flower from D5.
+	# Roll across row G, push through E7, then approach the flower from B5.
 	w.chapter_visible=false
 	w._process(6.0)
-	for key in "QEEQQQAADDDADEEEDEQQAQE":
+	for key in "QEEQQQAADDDADEEEEEDEQQEQA":
 		var direction: Vector2i=w.DIRECTIONS["QEAD".find(key)]
 		check(w.can_move(direction),"The introductory route stays safe around resin")
 		w.move_actor(direction)
@@ -82,8 +82,8 @@ func check_basic_level() -> void:
 	w.undo_move()
 	check(not w.clear_music.playing and not w.get_node("LevelMusic").stream_paused,"Undo restores the gameplay audio")
 	check(not w.state.goal_reached and not w.state.fertilized and w.ending_time<0 and not w.level_complete,"Undo exits basic completion and restores unsolved state")
-	check(w.state.ball==Vector2i(4,3) and w.state.beetle==Vector2i(4,4),"Undo restores the final push")
-	for i in range(8): w.undo_move()
+	check(w.state.ball==Vector2i(4,1) and w.state.beetle==Vector2i(4,0),"Undo restores the final push")
+	for i in range(10): w.undo_move()
 	check(w.has_resin(Vector2i(6,4)) and w.state.ball==Vector2i(6,5),"Undo restores E7 resin and the ball at F7")
 	w.move_actor(Vector2i.UP)
 	w.advance_ball_push(w.DUNG_PUSH_SECONDS)
